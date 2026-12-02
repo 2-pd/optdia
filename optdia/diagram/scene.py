@@ -175,6 +175,7 @@ class DiagramScene(QGraphicsScene):
         #    "destination_track": str                # 移動先発着番線ID
         # }
         self.track_allocation_segments = []
+        self.train_track_segments = []
         # 発着番線占有表エリアの構内入換を表す垂直線分情報（右クリック当たり判定用）
         # 各要素: {
         #   "x": float, "y1": float, "y2": float,  # 線分の座標
@@ -400,6 +401,7 @@ class DiagramScene(QGraphicsScene):
         self.current_highlight_train = None
         self.current_highlight_query = ""
         self.track_allocation_segments = []
+        self.train_track_segments = []
         self.shunting_segments = []
 
         self.clear()
@@ -1192,7 +1194,17 @@ class DiagramScene(QGraphicsScene):
                 else:
                     # 停車列車:
                     # 発着番線に水平線分 (太さ2px実線)
-                    track_horizontal_segments.append((x_arr, x_dep, track_y))
+                    st_id_for_h = None
+                    for st in matching_entries:
+                        if st.get("is_track_entry"):
+                            st_id_for_h = st.get("station_id")
+                            break
+                    h_info = {
+                        "station_id": st_id_for_h,
+                        "track_id": assigned_track_id,
+                        "stop_idx": stop.get("stop_idx", stop_idx),
+                    }
+                    track_horizontal_segments.append((x_arr, x_dep, track_y, h_info))
                     current_label_subpath.append((x_arr, track_y))
                     if x_arr != x_dep:
                         current_label_subpath.append((x_dep, track_y))
@@ -1231,7 +1243,7 @@ class DiagramScene(QGraphicsScene):
         # 停車列車で track_horizontal_segments に追加された各水平線について、
         # 同じ駅(station_id)かつ同じtrack_idの他のオカレンスがあれば、そこにも水平線分を追加する
         extra_horizontal_segments = []
-        for (x1, x2, ty) in track_horizontal_segments:
+        for (x1, x2, ty, h_info) in track_horizontal_segments:
             # ty に該当する station_data エントリを見つける
             source_entry = None
             for st in stations_data:
@@ -1244,7 +1256,7 @@ class DiagramScene(QGraphicsScene):
                 # stations_data 内の他のオカレンスで同一 sid, trkid を探す
                 for other_st in stations_data:
                     if other_st is not source_entry and other_st.get("station_id") == sid and other_st.get("track_id") == trkid:
-                        extra_horizontal_segments.append((x1, x2, other_st["y"]))
+                        extra_horizontal_segments.append((x1, x2, other_st["y"], h_info))
 
         track_horizontal_segments.extend(extra_horizontal_segments)
 
@@ -1286,7 +1298,7 @@ class DiagramScene(QGraphicsScene):
 
         # 水平線分: 2px実線 (列車の種別色)
         pen_horizontal = QPen(QColor(main_color), 2.0, Qt.SolidLine)
-        for (x1, x2, y) in track_h_segs:
+        for (x1, x2, y, h_info) in track_h_segs:
             p = QPainterPath()
             p.moveTo(x1, y)
             p.lineTo(x2, y)
@@ -1295,6 +1307,20 @@ class DiagramScene(QGraphicsScene):
             p_item.setZValue(2)
             self.addItem(p_item)
             path_items.append(p_item)
+            self.train_track_segments.append({
+                "x1": min(x1, x2),
+                "x2": max(x1, x2),
+                "y": y,
+                "path_item": p_item,
+                "route_id": route_id,
+                "direction": direction,
+                "train_id": train_id,
+                "train_number": train.get("train_number", ""),
+                "main_color": main_color,
+                "station_id": h_info.get("station_id"),
+                "track_id": h_info.get("track_id"),
+                "stop_idx": h_info.get("stop_idx"),
+            })
 
         # 垂直線分: 0.5px実線 (列車の種別色)
         pen_vertical = QPen(QColor(main_color), 0.5, Qt.SolidLine)
@@ -1401,7 +1427,7 @@ class DiagramScene(QGraphicsScene):
 
                     # 水平線分: 2px実線 (列車の種別色)
                     pen_horizontal = QPen(QColor(main_color), 2.0, Qt.SolidLine)
-                    for (x1, x2, y) in track_h_segs:
+                    for (x1, x2, y, h_info) in track_h_segs:
                         p = QPainterPath()
                         p.moveTo(x1, y)
                         p.lineTo(x2, y)
@@ -1410,6 +1436,20 @@ class DiagramScene(QGraphicsScene):
                         p_item.setZValue(2)
                         self.addItem(p_item)
                         path_items.append(p_item)
+                        self.train_track_segments.append({
+                            "x1": min(x1, x2),
+                            "x2": max(x1, x2),
+                            "y": y,
+                            "path_item": p_item,
+                            "route_id": r_id,
+                            "direction": direction,
+                            "train_id": t_id,
+                            "train_number": m_train.get("train_number", ""),
+                            "main_color": main_color,
+                            "station_id": h_info.get("station_id"),
+                            "track_id": h_info.get("track_id"),
+                            "stop_idx": h_info.get("stop_idx"),
+                        })
 
                     # 垂直線分: 0.5px実線 (列車の種別色)
                     pen_vertical = QPen(QColor(main_color), 0.5, Qt.SolidLine)
@@ -1837,7 +1877,7 @@ class DiagramScene(QGraphicsScene):
                         continue
                     drawn_connections.add(conn_key)
 
-                    self._draw_operation_connecting_path(info_prev, info_next, item_next["m_train"], op_info=op_info, op_id=op_id, drawn_shunting_ids=drawn_shunting_ids)
+                    self._draw_operation_connecting_path(info_prev, info_next, item_next["m_train"], op_info=op_info, op_id=op_id, drawn_shunting_ids=drawn_shunting_ids, item_prev=item_prev, item_next=item_next)
 
             # 4. 時間外の駅構内入換の描画
             # 前の列車の到着〜後の列車の発車までの時間から外れている構内入換、
@@ -2102,7 +2142,7 @@ class DiagramScene(QGraphicsScene):
             return min(candidates, key=lambda y_val: abs(y_val - ref_y))
         return candidates[0]
 
-    def _draw_operation_connecting_path(self, info_prev, info_next, m_train_next, op_info=None, op_id=None, drawn_shunting_ids=None):
+    def _draw_operation_connecting_path(self, info_prev, info_next, m_train_next, op_info=None, op_id=None, drawn_shunting_ids=None, item_prev=None, item_next=None):
         """
         前の列車の終着駅(x_arr, y_arr)と後の列車の始発駅(x_dep, y_dep)を結ぶパスを描画する。
         発着番線占有表有効時、番線一致判定および入換（shunting_operations）の描画を行う。
@@ -2192,10 +2232,38 @@ class DiagramScene(QGraphicsScene):
                 sh_time_str = sh.get("shunting_time")
                 sh_sec = self._time_to_seconds(sh_time_str)
                 if sh_sec is not None and t_prev_sec < sh_sec < t_next_sec:
-                    shunting_ops.append((sh_sec, sh))
+                    shunting_ops.append((sh_sec, sh_idx, sh))
                     if drawn_shunting_ids is not None:
                         drawn_shunting_ids.add(sh.get("shunting_id", sh_idx))
             shunting_ops.sort(key=lambda x: x[0])
+
+        prev_stop_idx = stop_prev_last.get("stop_idx")
+        if prev_stop_idx is None and item_prev:
+            stops_prev = item_prev.get("m_train", {}).get("stops", [])
+            if stops_prev:
+                prev_stop_idx = len(stops_prev) - 1
+
+        prev_train_source = {
+            "type": "train_stop",
+            "route_id": item_prev["route_id"],
+            "direction": item_prev["direction"],
+            "train_id": item_prev["train_id"],
+            "stop_idx": prev_stop_idx,
+        } if item_prev and prev_stop_idx is not None else None
+
+        next_stop_idx = stop_next_first.get("stop_idx")
+        if next_stop_idx is None and item_next:
+            stops_next = item_next.get("m_train", {}).get("stops", [])
+            if stops_next:
+                next_stop_idx = 0
+
+        next_train_source = {
+            "type": "train_stop",
+            "route_id": item_next["route_id"],
+            "direction": item_next["direction"],
+            "train_id": item_next["train_id"],
+            "stop_idx": next_stop_idx,
+        } if item_next and next_stop_idx is not None else None
 
         pen_solid = QPen(QColor(main_color), 2.0, Qt.SolidLine)
         pen_dotted = QPen(QColor(main_color), 1.0, Qt.DotLine)
@@ -2227,6 +2295,8 @@ class DiagramScene(QGraphicsScene):
                         "diagram_id": self.diagram_id,
                         "origin_track": track_prev,
                         "destination_track": track_next,
+                        "start_source": prev_train_source,
+                        "end_source": next_train_source,
                     })
             else:
                 # 点線で結ぶ
@@ -2248,6 +2318,8 @@ class DiagramScene(QGraphicsScene):
                         "diagram_id": self.diagram_id,
                         "origin_track": track_prev,
                         "destination_track": track_next,
+                        "start_source": prev_train_source,
+                        "end_source": next_train_source,
                     })
         else:
             # 入換あり
@@ -2263,10 +2335,11 @@ class DiagramScene(QGraphicsScene):
                 "station_id": st_id_prev,
                 "track_id": track_prev,
                 "point": p_prev,
+                "source": prev_train_source,
             })
 
             ref_y = p_prev[1]
-            for sh_sec, sh in shunting_ops:
+            for sh_sec, sh_idx, sh in shunting_ops:
                 sh_sid = sh.get("station_id") or st_id_next
                 orig_trk = sh.get("origin_track")
                 dest_trk = sh.get("destination_track")
@@ -2282,6 +2355,12 @@ class DiagramScene(QGraphicsScene):
                     "point": pt_orig,
                     "is_shunt_orig": True,
                     "dest_track_id": dest_trk,
+                    "source": {
+                        "type": "shunting_origin",
+                        "diagram_id": self.diagram_id,
+                        "operation_id": op_id,
+                        "shunting_index": sh_idx,
+                    },
                 })
 
                 y_dest = self._get_track_y(sh_sid, dest_trk, self.stations_data, ref_y=y_orig) or y_orig
@@ -2294,6 +2373,12 @@ class DiagramScene(QGraphicsScene):
                     "track_id": dest_trk,
                     "point": pt_dest,
                     "is_shunt_dest": True,
+                    "source": {
+                        "type": "shunting_dest",
+                        "diagram_id": self.diagram_id,
+                        "operation_id": op_id,
+                        "shunting_index": sh_idx,
+                    },
                 })
 
             stages.append({
@@ -2301,6 +2386,7 @@ class DiagramScene(QGraphicsScene):
                 "station_id": st_id_next,
                 "track_id": track_next,
                 "point": p_next,
+                "source": next_train_source,
             })
 
             # stages のペアごとに描画
@@ -2360,6 +2446,8 @@ class DiagramScene(QGraphicsScene):
                                 "diagram_id": self.diagram_id,
                                 "origin_track": stg_a.get("track_id"),
                                 "destination_track": stg_b.get("track_id"),
+                                "start_source": stg_a.get("source"),
+                                "end_source": stg_b.get("source"),
                             })
                     else:
                         path = QPainterPath()
@@ -2381,6 +2469,8 @@ class DiagramScene(QGraphicsScene):
                                 "diagram_id": self.diagram_id,
                                 "origin_track": stg_a.get("track_id"),
                                 "destination_track": stg_b.get("track_id"),
+                                "start_source": stg_a.get("source"),
+                                "end_source": stg_b.get("source"),
                             })
                 i += 1
 
@@ -2538,3 +2628,13 @@ class DiagramScene(QGraphicsScene):
             if (abs(scene_x - x) <= tolerance) and (min(y1, y2) - tolerance <= scene_y <= max(y1, y2) + tolerance):
                 result.append(seg)
         return result
+
+    def get_train_track_segment_at(self, scene_x: float, scene_y: float, tolerance: float = 5.0) -> dict | None:
+        """
+        指定されたシーン座標 (scene_x, scene_y) の近傍に存在する
+        列車の途中停車駅における発着番線占有表の水平線分を1件返す。
+        """
+        for seg in self.train_track_segments:
+            if (seg["x1"] - tolerance <= scene_x <= seg["x2"] + tolerance) and (abs(scene_y - seg["y"]) <= tolerance):
+                return seg
+        return None

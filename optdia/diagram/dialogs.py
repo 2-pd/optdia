@@ -16,6 +16,7 @@ from core.project import OptDiaProject, generate_random_id
 from core.events import (
     AddTrainEvent,
     ChangeTrainOperationEvent,
+    ChangeTrainStopEvent,
     AddShuntingOperationEvent,
     RemoveShuntingOperationEvent,
     ChangeShuntingOperationEvent
@@ -2278,3 +2279,276 @@ def delete_shunting_operations(candidates, project, diagram_id, history_manager)
 
     if history_manager and events_to_push:
         history_manager.push_events(events_to_push)
+
+
+class SetTrackAllocationDialog(QDialog):
+    """
+    発着番線変更ダイアログ
+
+    発着番線占有表エリアの水平線分または点線を右クリックして「発着番線を設定」を選択、
+    またはダブルクリックしたときに表示するダイアログ。
+    """
+
+    def __init__(self, parent, project: OptDiaProject, diagram_id: str,
+                 station_id: str, track_segs: Optional[list] = None,
+                 history_manager: Optional[HistoryManager] = None,
+                 train_track_seg: Optional[dict] = None):
+        super().__init__(parent)
+        self.project = project
+        self.diagram_id = diagram_id
+        self.station_id = station_id
+        self.track_segs = track_segs or []
+        self.history_manager = history_manager
+        self.train_track_seg = train_track_seg
+
+        self.setWindowTitle("発着番線の変更")
+        self.resize(360, 280 if not train_track_seg else 180)
+
+        # 重複を除いた車両運用IDのリスト（最大5件）
+        self.operation_ids = []
+        for seg in self.track_segs:
+            op_id = seg.get("operation_id")
+            if op_id and op_id not in self.operation_ids:
+                self.operation_ids.append(op_id)
+                if len(self.operation_ids) >= 5:
+                    break
+
+        if self.train_track_seg is not None:
+            self.default_track_id = self.train_track_seg.get("track_id")
+        else:
+            self.default_track_id = self.track_segs[0].get("origin_track") if self.track_segs else None
+        st_obj = project.stations.get(station_id, {})
+        self._init_ui(st_obj)
+
+    def _init_ui(self, st_obj: dict):
+        main_layout = QVBoxLayout(self)
+
+        if self.train_track_seg is not None:
+            # ----- 列車番号: <対象の列車番号(main_color)> -----
+            train_num = self.train_track_seg.get("train_number", "")
+            main_color = self.train_track_seg.get("main_color", "#333333")
+            lbl_train = QLabel(f'列車番号: <span style="color: {main_color};">{train_num}</span>')
+            lbl_train.setTextFormat(Qt.RichText)
+            main_layout.addWidget(lbl_train)
+            self.checkboxes = []
+        else:
+            # ----- 発着番線を変更する運用: ラベル + チェックボックス群 -----
+            lbl_ops = QLabel("発着番線を変更する運用:")
+            main_layout.addWidget(lbl_ops)
+
+            self.checkboxes = []  # (op_id, QCheckBox)
+            diag_ops = self.project.diagrams.get(self.diagram_id, {}).get("operations", {})
+
+            scroll_area = QScrollArea()
+            scroll_area.setFixedHeight(100)
+            scroll_widget = QWidget()
+            scroll_widget.setProperty("class", "scroll_content")
+            cb_layout = QVBoxLayout(scroll_widget)
+            cb_layout.setContentsMargins(4, 4, 4, 4)
+            cb_layout.setSpacing(2)
+
+            for op_id in self.operation_ids:
+                op_info = diag_ops.get(op_id, {})
+                op_num = op_info.get("operation_number", op_id)
+                cb = QCheckBox(str(op_num))
+                cb.setChecked(True)
+                self.checkboxes.append((op_id, cb))
+                cb_layout.addWidget(cb)
+
+            cb_layout.addStretch()
+            scroll_widget.setLayout(cb_layout)
+            scroll_area.setWidget(scroll_widget)
+            main_layout.addWidget(scroll_area)
+
+        # ----- 発着番線: ラベル + コンボボックス -----
+        lbl_track = QLabel("発着番線:")
+        main_layout.addWidget(lbl_track)
+
+        self.combo_track = QComboBox()
+        self._populate_track_combo(self.combo_track, st_obj, self.default_track_id)
+        main_layout.addWidget(self.combo_track)
+
+        main_layout.addStretch()
+
+        # ----- OK / キャンセル ボタン -----
+        btn_layout = QHBoxLayout()
+        btn_layout.addStretch()
+        btn_ok = QPushButton("OK")
+        btn_ok.setProperty("class", "ok_button")
+        btn_cancel = QPushButton("キャンセル")
+        btn_ok.clicked.connect(self._on_ok_clicked)
+        btn_cancel.clicked.connect(self.reject)
+        btn_layout.addWidget(btn_ok)
+        btn_layout.addWidget(btn_cancel)
+        main_layout.addLayout(btn_layout)
+
+    def _populate_track_combo(self, combo: QComboBox, st_obj: dict, default_track_id: Optional[str] = None):
+        """駅の発着番線一覧をコンボボックスに格納する"""
+        tracks_dict = st_obj.get("tracks", {})
+        tracks_order = st_obj.get("tracks_order", [])
+        if not tracks_order:
+            tracks_order = list(tracks_dict.keys()) if isinstance(tracks_dict, dict) else []
+        for trk_id in tracks_order:
+            trk_info = tracks_dict.get(trk_id, {}) if isinstance(tracks_dict, dict) else {}
+            trk_name = trk_info.get("track_name", trk_id)
+            combo.addItem(trk_name, trk_id)
+
+        if default_track_id is not None:
+            idx = combo.findData(default_track_id)
+            if idx != -1:
+                combo.setCurrentIndex(idx)
+
+    def _on_ok_clicked(self):
+        """OKボタン押下時の処理"""
+        new_track_id = self.combo_track.currentData()
+        if new_track_id is None:
+            QMessageBox.critical(self, "エラー", "発着番線が選択されていません。")
+            return
+
+        events_to_push = []
+
+        if self.train_track_seg is not None:
+            route_id = self.train_track_seg.get("route_id")
+            direction = self.train_track_seg.get("direction")
+            train_id = self.train_track_seg.get("train_id")
+            stop_idx = self.train_track_seg.get("stop_idx")
+
+            route = self.project.routes.get(route_id, {})
+            train_key = "inbound_trains" if direction == "inbound" else "outbound_trains"
+            m_train = route.get(train_key, {}).get(train_id)
+            if m_train:
+                for i, s in enumerate(m_train.get("stops", [])):
+                    if s.get("stop_idx") == stop_idx or (s.get("stop_idx") is None and i == stop_idx):
+                        old_stop = copy.deepcopy(s)
+                        s["track_id"] = new_track_id
+                        new_stop = copy.deepcopy(s)
+                        if self.history_manager:
+                            events_to_push.append(ChangeTrainStopEvent(
+                                route_id=route_id,
+                                direction=direction,
+                                train_id=train_id,
+                                stop_idx=s.get("stop_idx", i),
+                                old_stop=old_stop,
+                                new_stop=new_stop,
+                            ))
+                        break
+
+            if self.history_manager and events_to_push:
+                self.history_manager.push_events(events_to_push)
+            self.accept()
+            return
+
+        checked_op_ids = {op_id for op_id, cb in self.checkboxes if cb.isChecked()}
+        if not checked_op_ids:
+            QMessageBox.critical(self, "エラー", "発着番線を変更する運用が選択されていません。")
+            return
+
+        updated_train_stops = set()
+        updated_shunting_fields = set()
+        modified_shuntings = {}
+
+        for seg in self.track_segs:
+            if seg.get("operation_id") not in checked_op_ids:
+                continue
+
+            for src_key in ("start_source", "end_source"):
+                src = seg.get(src_key)
+                if not src:
+                    continue
+
+                src_type = src.get("type")
+                if src_type == "train_stop":
+                    route_id = src.get("route_id")
+                    direction = src.get("direction")
+                    train_id = src.get("train_id")
+                    stop_idx = src.get("stop_idx")
+                    key = (route_id, direction, train_id, stop_idx)
+                    if key in updated_train_stops:
+                        continue
+                    updated_train_stops.add(key)
+
+                    route = self.project.routes.get(route_id, {})
+                    train_key = "inbound_trains" if direction == "inbound" else "outbound_trains"
+                    m_train = route.get(train_key, {}).get(train_id)
+                    if not m_train:
+                        continue
+
+                    for i, s in enumerate(m_train.get("stops", [])):
+                        if s.get("stop_idx") == stop_idx or (s.get("stop_idx") is None and i == stop_idx):
+                            old_stop = copy.deepcopy(s)
+                            s["track_id"] = new_track_id
+                            new_stop = copy.deepcopy(s)
+                            if self.history_manager:
+                                events_to_push.append(ChangeTrainStopEvent(
+                                    route_id=route_id,
+                                    direction=direction,
+                                    train_id=train_id,
+                                    stop_idx=s.get("stop_idx", i),
+                                    old_stop=old_stop,
+                                    new_stop=new_stop,
+                                ))
+                            break
+
+                elif src_type in ("shunting_origin", "shunting_dest"):
+                    diag_id = src.get("diagram_id")
+                    op_id = src.get("operation_id")
+                    sh_idx = src.get("shunting_index")
+                    field = "origin_track" if src_type == "shunting_origin" else "destination_track"
+                    key = (diag_id, op_id, sh_idx, field)
+                    if key in updated_shunting_fields:
+                        continue
+                    updated_shunting_fields.add(key)
+
+                    op_info = self.project.diagrams.get(diag_id, {}).get("operations", {}).get(op_id)
+                    if not op_info:
+                        continue
+                    shunting_ops = op_info.get("shunting_operations", [])
+                    if 0 <= sh_idx < len(shunting_ops):
+                        sh = shunting_ops[sh_idx]
+                        sh_key = (diag_id, op_id, sh_idx)
+                        if sh_key not in modified_shuntings:
+                            modified_shuntings[sh_key] = copy.deepcopy(sh)
+                        sh[field] = new_track_id
+
+        # 変更された構内入換について、移動元と移動先が同一になったものは自動削除し、
+        # そうでなければ ChangeShuntingOperationEvent を登録する
+        shuntings_to_delete = []
+        for (diag_id, op_id, sh_idx), old_sh in modified_shuntings.items():
+            op_info = self.project.diagrams.get(diag_id, {}).get("operations", {}).get(op_id)
+            if not op_info:
+                continue
+            shunting_ops = op_info.get("shunting_operations", [])
+            if 0 <= sh_idx < len(shunting_ops):
+                sh = shunting_ops[sh_idx]
+                if sh.get("origin_track") == sh.get("destination_track"):
+                    shuntings_to_delete.append((diag_id, op_id, sh_idx, old_sh))
+                else:
+                    if self.history_manager:
+                        events_to_push.append(ChangeShuntingOperationEvent(
+                            diagram_id=diag_id,
+                            operation_id=op_id,
+                            index=sh_idx,
+                            old_shunting_event=old_sh,
+                            new_shunting_event=copy.deepcopy(sh),
+                        ))
+
+        # インデックス降順で削除
+        shuntings_to_delete.sort(key=lambda x: x[2], reverse=True)
+        for diag_id, op_id, sh_idx, old_sh in shuntings_to_delete:
+            op_info = self.project.diagrams.get(diag_id, {}).get("operations", {}).get(op_id)
+            if op_info and "shunting_operations" in op_info:
+                shunting_ops = op_info["shunting_operations"]
+                if 0 <= sh_idx < len(shunting_ops):
+                    shunting_ops.pop(sh_idx)
+                    if self.history_manager:
+                        events_to_push.append(RemoveShuntingOperationEvent(
+                            diagram_id=diag_id,
+                            operation_id=op_id,
+                            index=sh_idx,
+                            shunting_event=old_sh,
+                        ))
+
+        if self.history_manager and events_to_push:
+            self.history_manager.push_events(events_to_push)
+
+        self.accept()
