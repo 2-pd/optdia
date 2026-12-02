@@ -37,6 +37,7 @@ OutputBaseFilename={#MyAppName}_v{#MyAppVersion}_Setup
 SetupIconFile={#WorkDir}\artworks\optdia_installer.ico
 SolidCompression=yes
 WizardStyle=modern
+WizardSmallImageFile={#WorkDir}\artworks\wizard_small_image.png
 
 [Languages]
 Name: "japanese"; MessagesFile: "compiler:Languages\Japanese.isl"
