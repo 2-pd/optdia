@@ -91,6 +91,7 @@ class MainWindow(QMainWindow):
         self.btn_lines.setIconSize(QSize(30, 30))
         self.btn_lines.clicked.connect(self._on_edit_lines_stations)
         self.btn_lines.setProperty("class", "sidebar_button")
+        self.btn_lines.setToolTip("路線情報と駅情報の編集")
         sidebar_layout.addWidget(self.btn_lines)
 
         # 2つ目のボタン: 種別情報
@@ -100,6 +101,7 @@ class MainWindow(QMainWindow):
         self.btn_types.setIconSize(QSize(30, 30))
         self.btn_types.clicked.connect(self._on_edit_train_types)
         self.btn_types.setProperty("class", "sidebar_button")
+        self.btn_types.setToolTip("列車種別情報の編集")
         sidebar_layout.addWidget(self.btn_types)
 
         # 運行系統セクション
@@ -113,7 +115,10 @@ class MainWindow(QMainWindow):
         route_header_layout.addWidget(lbl_route)
         self.btn_edit_routes = QPushButton("編集")
         self.btn_edit_routes.setFixedWidth(60)
-        self.btn_edit_routes.setProperty("class", "text_button")
+        self.btn_edit_routes.setIcon(QIcon(':/assets/edit.png'))
+        self.btn_edit_routes.setIconSize(QSize(20, 20))
+        self.btn_edit_routes.setProperty("class", "borderless_button")
+        self.btn_edit_routes.setToolTip("運行系統の編集")
         self.btn_edit_routes.clicked.connect(self._on_edit_routes)
         route_header_layout.addWidget(self.btn_edit_routes)
         route_layout.addLayout(route_header_layout)
@@ -142,7 +147,10 @@ class MainWindow(QMainWindow):
         diagram_header_layout.addWidget(lbl_diagram)
         self.btn_edit_diagrams = QPushButton("編集")
         self.btn_edit_diagrams.setFixedWidth(60)
-        self.btn_edit_diagrams.setProperty("class", "text_button")
+        self.btn_edit_diagrams.setIcon(QIcon(':/assets/edit.png'))
+        self.btn_edit_diagrams.setIconSize(QSize(20, 20))
+        self.btn_edit_diagrams.setProperty("class", "borderless_button")
+        self.btn_edit_diagrams.setToolTip("ダイヤの編集")
         self.btn_edit_diagrams.clicked.connect(self._on_edit_diagrams)
         diagram_header_layout.addWidget(self.btn_edit_diagrams)
         diagram_layout.addLayout(diagram_header_layout)
@@ -271,6 +279,7 @@ class MainWindow(QMainWindow):
         self.btn_search_prev.setFixedWidth(30)
         self.btn_search_prev.setFixedHeight(30)
         self.btn_search_prev.setProperty("class", "borderless_button")
+        self.btn_search_prev.setToolTip("前の検索結果")
         self.btn_search_prev.clicked.connect(self._on_search_prev_clicked)
         timetable_search_layout.addWidget(self.btn_search_prev)
 
@@ -280,6 +289,7 @@ class MainWindow(QMainWindow):
         self.btn_search_next.setFixedWidth(30)
         self.btn_search_next.setFixedHeight(30)
         self.btn_search_next.setProperty("class", "borderless_button")
+        self.btn_search_next.setToolTip("次の検索結果")
         self.btn_search_next.clicked.connect(self._on_search_next_clicked)
         timetable_search_layout.addWidget(self.btn_search_next)
 
@@ -301,7 +311,7 @@ class MainWindow(QMainWindow):
         self.op_control_bar.setFixedHeight(40)
         self.op_control_bar.setProperty("class", "header_bar")
         op_control_layout = QHBoxLayout(self.op_control_bar)
-        op_control_layout.setContentsMargins(10, 0, 10, 0)
+        op_control_layout.setContentsMargins(5, 0, 5, 0)
         op_control_layout.setSpacing(10)
 
         self.op_group_combo = QComboBox()
@@ -312,7 +322,10 @@ class MainWindow(QMainWindow):
 
         self.btn_edit_operations = QPushButton("編集")
         self.btn_edit_operations.setFixedWidth(60)
-        self.btn_edit_operations.setProperty("class", "text_button")
+        self.btn_edit_operations.setIcon(QIcon(':/assets/edit.png'))
+        self.btn_edit_operations.setIconSize(QSize(20, 20))
+        self.btn_edit_operations.setProperty("class", "borderless_button")
+        self.btn_edit_operations.setToolTip("運用グループの編集")
         self.btn_edit_operations.clicked.connect(self._on_edit_operations_clicked)
         op_control_layout.addWidget(self.btn_edit_operations)
         
@@ -424,13 +437,15 @@ class MainWindow(QMainWindow):
         self.diagram_header_widget.setFixedHeight(40)
         self.diagram_header_widget.setProperty("class", "header_bar")
         diagram_header_layout = QHBoxLayout(self.diagram_header_widget)
-        diagram_header_layout.setContentsMargins(10, 0, 10, 0)
-        diagram_header_layout.setSpacing(10)
+        diagram_header_layout.setContentsMargins(5, 0, 5, 0)
+        diagram_header_layout.setSpacing(0)
 
         self.diagram_line_combo = QComboBox()
         self.diagram_line_combo.setFixedWidth(280)
         self.diagram_line_combo.currentIndexChanged.connect(self._on_diagram_line_combo_changed)
         diagram_header_layout.addWidget(self.diagram_line_combo)
+
+        diagram_header_layout.addSpacing(10)
 
         # 「フィルタ」ラベルとホバーポップアップウィジェット
         self.lbl_diagram_filter = HoverPopupLabel('<img src=":/assets/filter.png" style="width: 20; vertical-align: middle;"> <span style="font-size: 12px;">フィルタ</span>')
@@ -443,6 +458,8 @@ class MainWindow(QMainWindow):
         self.lbl_diagram_display_settings = HoverPopupLabel('<img src=":/assets/customize.png" style="width: 20; vertical-align: middle;"> <span style="font-size: 12px;">表示設定</span>')
         diagram_header_layout.addWidget(self.lbl_diagram_display_settings)
         self._init_diagram_display_settings_popup()
+
+        diagram_header_layout.addSpacing(10)
 
         # 運行ダイヤグラム用の検索ボックス
         self.diag_search_edit = QLineEdit()
@@ -464,6 +481,7 @@ class MainWindow(QMainWindow):
         self.btn_diag_search_prev.setFixedWidth(30)
         self.btn_diag_search_prev.setFixedHeight(30)
         self.btn_diag_search_prev.setProperty("class", "borderless_button")
+        self.btn_diag_search_prev.setToolTip("前の検索結果")
         self.btn_diag_search_prev.clicked.connect(self._on_diag_search_prev_clicked)
         diagram_header_layout.addWidget(self.btn_diag_search_prev)
 
@@ -472,6 +490,7 @@ class MainWindow(QMainWindow):
         self.btn_diag_search_next.setIcon(left_icon)
         self.btn_diag_search_next.setFixedWidth(30)
         self.btn_diag_search_next.setFixedHeight(30)
+        self.btn_diag_search_next.setToolTip("次の検索結果")
         self.btn_diag_search_next.setProperty("class", "borderless_button")
         self.btn_diag_search_next.clicked.connect(self._on_diag_search_next_clicked)
         diagram_header_layout.addWidget(self.btn_diag_search_next)
