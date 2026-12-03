@@ -22,6 +22,7 @@ class TimetableVerticalHeader(QHeaderView):
         self.setDefaultAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.setSectionsClickable(True)
         self.section_mouse_pressed.connect(self._on_section_clicked)
+        self._section_cache = {}
 
     def mousePressEvent(self, event):
         # クリックされた位置のセクション（列または行）のインデックスを取得
@@ -124,6 +125,64 @@ class TimetableVerticalHeader(QHeaderView):
             self.select_table_row(logicalIndex)
 
 
+    def _get_section_render_data(self, model, logicalIndex, base_font, fm_normal):
+        cache_key = (id(model), logicalIndex)
+        if hasattr(self, '_section_cache') and cache_key in self._section_cache:
+            return self._section_cache[cache_key]
+
+        display_text = str(model.headerData(logicalIndex, Qt.Vertical, Qt.DisplayRole) or "").strip()
+        text_alignment = model.headerData(logicalIndex, Qt.Vertical, Qt.TextAlignmentRole) or (Qt.AlignRight | Qt.AlignVCenter)
+
+        is_station_row = logicalIndex >= len(model.row_headers)
+        line_color_hex = None
+        is_signal = False
+        is_major = False
+        station_name_part = display_text
+        suffix_part = ""
+        station_name_width = 0
+        suffix_width = 0
+        space_width = 0
+
+        if is_station_row:
+            row_idx = logicalIndex - len(model.row_headers)
+            if 0 <= row_idx < len(model.station_rows):
+                station_row_data = model.station_rows[row_idx]
+                line_color_hex = station_row_data.get("line_color", "#333333")
+                config = model.full_stop_configs[station_row_data["stop_idx"]]
+                station_id = config.get("station_id") or getattr(model.project, "station_entry_to_station_id", {}).get(config.get("station_entry_id"))
+                station_data = model.project.stations.get(station_id, {})
+                is_signal = station_data.get("is_signal_station", False)
+                is_major = station_data.get("is_major_station", False)
+
+                if is_major:
+                    match = re.match(r"^(.*?)\s*(\[発\]|\s*\[着\])?\s*$", display_text)
+                    station_name_part = match.group(1).strip() if match else display_text.strip()
+                    suffix_part = match.group(2).strip() if match and match.group(2) else ""
+                    bold_font = QFont(base_font)
+                    bold_font.setBold(True)
+                    fm_bold = QFontMetrics(bold_font)
+                    station_name_width = fm_bold.horizontalAdvance(station_name_part)
+                    suffix_width = fm_normal.horizontalAdvance(suffix_part) if suffix_part else 0
+                    space_width = fm_normal.horizontalAdvance(" ") if station_name_part and suffix_part else 0
+
+        data = {
+            'is_station_row': is_station_row,
+            'line_color_hex': line_color_hex,
+            'display_text': display_text,
+            'text_alignment': text_alignment,
+            'is_signal': is_signal,
+            'is_major': is_major,
+            'station_name_part': station_name_part,
+            'suffix_part': suffix_part,
+            'station_name_width': station_name_width,
+            'suffix_width': suffix_width,
+            'space_width': space_width,
+        }
+        if not hasattr(self, '_section_cache'):
+            self._section_cache = {}
+        self._section_cache[cache_key] = data
+        return data
+
     def paintSection(self, painter, rect, logicalIndex):
         model = self.model()
         if not model or not hasattr(model, 'row_headers') or not hasattr(model, 'station_rows'):
@@ -149,20 +208,14 @@ class TimetableVerticalHeader(QHeaderView):
         painter.setPen(QColor("#dddddd"))
         painter.drawLine(rect.right(), rect.top(), rect.right(), rect.bottom())
 
-        is_station_row = logicalIndex >= len(model.row_headers)
-        if is_station_row:
-            row_idx = logicalIndex - len(model.row_headers)
-            if 0 <= row_idx < len(model.station_rows):
-                color_hex = model.station_rows[row_idx].get("line_color", "#333333")
-                painter.fillRect(rect.left(), rect.top(), 6, rect.height(), QColor(color_hex))
-
-        display_text = str(model.headerData(logicalIndex, Qt.Vertical, Qt.DisplayRole) or "").strip()
-        text_alignment = model.headerData(logicalIndex, Qt.Vertical, Qt.TextAlignmentRole) or (Qt.AlignRight | Qt.AlignVCenter)
-
         base_font = painter.font()
         fm_normal = QFontMetrics(base_font)
-        trailing_space_width = fm_normal.horizontalAdvance(" ")
+        sec_data = self._get_section_render_data(model, logicalIndex, base_font, fm_normal)
 
+        if sec_data['line_color_hex']:
+            painter.fillRect(rect.left(), rect.top(), 6, rect.height(), QColor(sec_data['line_color_hex']))
+
+        trailing_space_width = fm_normal.horizontalAdvance(" ")
         text_left_padding, text_right_padding = 8, 4
         text_draw_rect = QRect(rect.left() + text_left_padding, rect.top(),
                                rect.width() - text_left_padding - text_right_padding - trailing_space_width, rect.height())
@@ -170,44 +223,26 @@ class TimetableVerticalHeader(QHeaderView):
         painter.setFont(base_font)
         painter.setPen(option_header.palette.buttonText().color())
 
-        if is_station_row:
-            row_idx = logicalIndex - len(model.row_headers)
-            if 0 <= row_idx < len(model.station_rows):
-                station_row_data = model.station_rows[row_idx]
-                config = model.full_stop_configs[station_row_data["stop_idx"]]
-                station_id = config.get("station_id") or getattr(model.project, "station_entry_to_station_id", {}).get(config.get("station_entry_id"))
-                station_data = model.project.stations.get(station_id, {})
+        if sec_data['is_signal']:
+            painter.setPen(Qt.gray)
 
-                if station_data.get("is_signal_station", False):
-                    painter.setPen(Qt.gray)
+        if sec_data['is_major']:
+            total_text_width = sec_data['station_name_width'] + sec_data['space_width'] + sec_data['suffix_width']
+            start_x = text_draw_rect.right() - total_text_width
 
-                if station_data.get("is_major_station", False):
-                    match = re.match(r"^(.*?)\s*(\[発\]|\s*\[着\])?\s*$", display_text)
-                    station_name_part = match.group(1).strip() if match else display_text.strip()
-                    suffix_part = match.group(2).strip() if match and match.group(2) else ""
-                    bold_font = QFont(base_font)
-                    bold_font.setBold(True)
-                    fm_bold = QFontMetrics(bold_font)
-                    station_name_width = fm_bold.horizontalAdvance(station_name_part)
-                    suffix_width = fm_normal.horizontalAdvance(suffix_part)
-                    space_width = fm_normal.horizontalAdvance(" ") if station_name_part and suffix_part else 0
-                    total_text_width = station_name_width + space_width + suffix_width
-                    start_x = text_draw_rect.right() - total_text_width
-
-                    painter.setFont(bold_font)
-                    painter.drawText(start_x, text_draw_rect.top(), station_name_width, text_draw_rect.height(),
-                                     Qt.AlignRight | Qt.AlignVCenter, station_name_part)
-                    if suffix_part:
-                        painter.setFont(base_font)
-                        painter.drawText(start_x + station_name_width + space_width, text_draw_rect.top(), suffix_width, text_draw_rect.height(),
-                                         Qt.AlignRight | Qt.AlignVCenter, suffix_part)
-                else:
-                    painter.drawText(text_draw_rect, text_alignment, display_text)
-            else:
-                # 駅行以外の行（フッター行など）
-                painter.drawText(text_draw_rect, text_alignment, display_text)
+            bold_font = QFont(base_font)
+            bold_font.setBold(True)
+            painter.setFont(bold_font)
+            painter.drawText(start_x, text_draw_rect.top(), sec_data['station_name_width'], text_draw_rect.height(),
+                             Qt.AlignRight | Qt.AlignVCenter, sec_data['station_name_part'])
+            if sec_data['suffix_part']:
+                painter.setFont(base_font)
+                painter.drawText(start_x + sec_data['station_name_width'] + sec_data['space_width'], text_draw_rect.top(),
+                                 sec_data['suffix_width'], text_draw_rect.height(),
+                                 Qt.AlignRight | Qt.AlignVCenter, sec_data['suffix_part'])
         else:
-            painter.drawText(text_draw_rect, text_alignment, display_text)
+            painter.drawText(text_draw_rect, sec_data['text_alignment'], sec_data['display_text'])
+
         painter.restore()
 
 # 時刻表テーブルの水平ヘッダーのビュー
@@ -304,6 +339,8 @@ class TimetableView(QTableView):
         if not model or not hasattr(model, 'row_headers') or not hasattr(model, 'station_rows'):
             return
         v_header = self.verticalHeader()
+        if hasattr(v_header, '_section_cache'):
+            v_header._section_cache.clear()
         base_height = v_header.defaultSectionSize()
 
         num_headers = len(model.row_headers)

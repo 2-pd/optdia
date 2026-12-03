@@ -8,6 +8,27 @@ from timetable.model import StopTypeRole
 
 # メインウィンドウの時刻表テーブルで使用するデリゲート
 class TimetableDelegate(QStyledItemDelegate):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._color_border = QColor("#dddddd")
+        self._color_gray = QColor("#999999")
+        self._color_track_bg = QColor("#f7f7f7")
+        self._color_track_text = QColor("#333333")
+        self._color_selected_border = QColor("#55aaff")
+
+        self._pen_unplanned = QPen(self._color_gray)
+        self._pen_unplanned.setWidth(2)
+        self._pen_unplanned.setStyle(Qt.DotLine)
+
+        self._pen_same_station_dash = QPen(self._color_border)
+        self._pen_same_station_dash.setStyle(Qt.DashLine)
+
+        self._pen_segment_solid = QPen(self._color_border)
+        self._pen_segment_solid.setStyle(Qt.SolidLine)
+
+        self._pen_selected = QPen(self._color_selected_border)
+        self._pen_selected.setWidth(1)
+
     def paint(self, painter, option, index):
         row, model = index.row(), index.model()
         num_headers = len(model.row_headers) if hasattr(model, 'row_headers') else 0
@@ -69,7 +90,7 @@ class TimetableDelegate(QStyledItemDelegate):
                             painter.setFont(text_option.font)
                             painter.drawText(line_rect, Qt.AlignCenter, num_str)
 
-            painter.setPen(QColor("#dddddd")) # 右側の境界線
+            painter.setPen(self._color_border) # 右側の境界線
             painter.drawLine(option.rect.right(), option.rect.top(), option.rect.right(), option.rect.bottom())
             # 下部の境界線も描画
             painter.drawLine(option.rect.left(), option.rect.bottom(), option.rect.right(), option.rect.bottom())
@@ -78,20 +99,19 @@ class TimetableDelegate(QStyledItemDelegate):
 
         # 未入力セルの記号判定
         placeholder_symbol = None
+        placeholder_color = None
         if row >= num_headers and row < footer_row_idx:
             display_text = index.data(Qt.DisplayRole)
             if not display_text:
                 # フォーカスや選択がない場合のみプレースホルダーを表示
                 if not (option.state & (QStyle.State_HasFocus | QStyle.State_Selected)):
-                    placeholder_symbol = self._get_placeholder_symbol(index)
+                    placeholder_symbol, placeholder_color = self._get_placeholder_info(index)
 
         if row >= num_headers:
             row_idx = row - num_headers
             if 0 <= row_idx < len(model.station_rows):
-                row_def = model.station_rows[row_idx]
-                config = model.full_stop_configs[row_def["stop_idx"]]
-                station_id = config.get("station_id") or getattr(model.project, "station_entry_to_station_id", {}).get(config.get("station_entry_id"))
-                station_data = model.project.stations.get(station_id, {})
+                station_id = model.row_station_ids[row] if hasattr(model, 'row_station_ids') and row < len(model.row_station_ids) else None
+                station_data = model.project.stations.get(station_id, {}) if station_id else {}
                 if station_data.get("show_track_name", False):
                     draw_track_box = True
                     # 時刻情報に対応する番線名を取得
@@ -101,7 +121,17 @@ class TimetableDelegate(QStyledItemDelegate):
                         train_key = "inbound_trains" if model.direction == "inbound" else "outbound_trains"
                         # 停車駅(stops)は運行系統が持つマスタ列車情報を参照する
                         m_train = route.get(train_key, {}).get(train_id, {})
-                        stop = next((s for s in m_train.get("stops", []) if s.get("stop_idx") == row_def["stop_idx"]), None)
+                        stop_indices = m_train.get("_station_row_stop_indices")
+                        stop = None
+                        if stop_indices is not None and row_idx < len(stop_indices):
+                            stop_list_idx = stop_indices[row_idx]
+                            if stop_list_idx is not None:
+                                stops = m_train.get("stops")
+                                if stops and stop_list_idx < len(stops):
+                                    stop = stops[stop_list_idx]
+                        else:
+                            row_def = model.station_rows[row_idx]
+                            stop = next((s for s in m_train.get("stops", []) if s.get("stop_idx") == row_def["stop_idx"]), None)
                         if stop:
                             track_id = stop.get("track_id")
                             track_data = station_data.get("tracks", {}).get(track_id)
@@ -112,9 +142,9 @@ class TimetableDelegate(QStyledItemDelegate):
             # 番線ボックスの描画（編集時のボタンと同じ外観）
             track_rect = QRect(option.rect.left(), option.rect.top(), track_box_width, option.rect.height())
             painter.save() # 変更開始
-            painter.fillRect(track_rect, QColor("#f7f7f7")) # 背景色を #f7f7f7 に変更
+            painter.fillRect(track_rect, self._color_track_bg) # 背景色を #f7f7f7 に変更
 
-            painter.setPen(QColor("#333333"))
+            painter.setPen(self._color_track_text)
             font = painter.font()
             font.setPointSize(10)
             painter.setFont(font)
@@ -147,12 +177,7 @@ class TimetableDelegate(QStyledItemDelegate):
 
             painter.save()
             if placeholder_symbol:
-                if placeholder_symbol == "ﾚ" and self._should_re_be_red(index):
-                    painter.setPen(QColor("#cc3333"))
-                elif placeholder_symbol == "| |" and self._should_pipe_be_red(index):
-                    painter.setPen(QColor("#cc3333"))
-                else:
-                    painter.setPen(Qt.gray)
+                painter.setPen(placeholder_color or Qt.gray)
                 alignment = Qt.AlignCenter
                 # 番線ボックスの有無にかかわらず、セル本体の中央に描画する
                 painter.drawText(option.rect, alignment, placeholder_symbol)
@@ -176,23 +201,20 @@ class TimetableDelegate(QStyledItemDelegate):
                 if not (option.state & QStyle.State_HasFocus):
                     painter.save()
                     if stop_type == -1:  # 運転停車
-                        pen = QPen(QColor(Qt.gray))
-                        pen.setWidth(2)
-                        pen.setStyle(Qt.DotLine)
-                        painter.setPen(pen)
+                        painter.setPen(self._pen_unplanned)
                         x = option.rect.left() + 19
                         painter.drawLine(x, option.rect.top(), x, option.rect.bottom())
                     else:  # 通過
-                        painter.fillRect(option.rect.left() + 18, option.rect.top(), 2, option.rect.height(), QColor(Qt.gray))
+                        painter.fillRect(option.rect.left() + 18, option.rect.top(), 2, option.rect.height(), self._color_gray)
                     painter.restore()
 
         painter.save()
-        painter.setPen(QColor("#dddddd"))
+        painter.setPen(self._color_border)
         rect = option.rect
         painter.drawLine(rect.right(), rect.top(), rect.right(), rect.bottom())
         # 下部の枠線を描画
         if row == num_headers - 1 or row == footer_row_idx - 1 or row == footer_row_idx + 1:
-            painter.setPen(QColor("#999999")) # 境界（行き先の下、または最後の駅の下、または備考の下）を少し濃い色で強調
+            painter.setPen(self._color_gray) # 境界（行き先の下、または最後の駅の下、または備考の下）を少し濃い色で強調
             painter.drawLine(rect.left(), rect.bottom(), rect.right(), rect.bottom())
         elif row < num_headers:
             painter.drawLine(rect.left(), rect.bottom(), rect.right(), rect.bottom())
@@ -208,26 +230,20 @@ class TimetableDelegate(QStyledItemDelegate):
 
                     if curr_stop_idx == next_stop_idx:
                         # 同一駅の発着行間: 破線
-                        pen = QPen(QColor("#dddddd"))
-                        pen.setStyle(Qt.DashLine)
-                        painter.setPen(pen)
+                        painter.setPen(self._pen_same_station_dash)
                         painter.drawLine(rect.left(), rect.bottom(), rect.right(), rect.bottom())
                     elif curr_stop_idx is not None and next_stop_idx is not None and curr_stop_idx < len(model.full_stop_configs) and next_stop_idx < len(model.full_stop_configs):
                         curr_cfg = model.full_stop_configs[curr_stop_idx]
                         next_cfg = model.full_stop_configs[next_stop_idx]
                         if curr_cfg.get("segment_id") != next_cfg.get("segment_id"):
                             # 部分区間の境界: 実線
-                            pen = QPen(QColor("#dddddd"))
-                            pen.setStyle(Qt.SolidLine)
-                            painter.setPen(pen)
+                            painter.setPen(self._pen_segment_solid)
                             painter.drawLine(rect.left(), rect.bottom(), rect.right(), rect.bottom())
 
         # セルが選択されていれば濃い枠線を描画
         if option.state & QStyle.State_Selected:
             # ハイライト枠線の色と太さを設定
-            pen = QPen(QColor("#55aaff"))
-            pen.setWidth(1)
-            painter.setPen(pen)
+            painter.setPen(self._pen_selected)
 
             # 太さの分だけ内側に補正してセルの内側に枠線を描画
             rect = option.rect
@@ -486,188 +502,140 @@ class TimetableDelegate(QStyledItemDelegate):
             return True
         return super().eventFilter(obj, event)
 
-    def _should_re_be_red(self, index):
-        """「ﾚ」プレースホルダーを赤色で表示すべきかを判定する。
-
-        以下のいずれかに該当する場合にTrueを返す:
-        1. その駅行がセグメント（部分区間）の最初または最後の駅である
-        2. 列車において、時刻が設定されたセグメントが連続していない場合（飛ばされたセグメントの先頭・末尾駅）
-
-        注: 条件2の対象（飛ばされたセグメントの先頭・末尾駅）は必ず is_segment_start/end が
-        Trueになるため、条件1で包含される。
-        """
-        model = index.model()
-        row, col = index.row(), index.column()
-        num_headers = len(model.row_headers)
-        row_idx = row - num_headers
-        if not (0 <= row_idx < len(model.station_rows)):
-            return False
-
-        row_def = model.station_rows[row_idx]
-        stop_idx = row_def["stop_idx"]
-        config = model.full_stop_configs[stop_idx]
-
-        # 条件1: セグメントの最初または最後の駅（条件2も包含する）
-        # セグメント境界の駅（is_segment_start/end）の「ﾚ」はすべて赤色で表示する。
-        # これは要件1「部分区間の最初または最後の駅」と
-        # 要件2「飛ばされた部分区間の最初・最後の駅」の両方を満たす。
-        return bool(config.get("is_segment_start") or config.get("is_segment_end"))
-
-    def _should_pipe_be_red(self, index):
-        """「| |」プレースホルダーを赤色で表示すべきかを判定する。
-
-        以下の条件をすべて満たす場合にTrueを返す:
-        1. その駅行がセグメント（部分区間）の最初または最後の駅である
-        2. そのセグメントが「飛ばされたセグメント」である（時刻設定済みセグメントの間に位置し、自身は時刻なし）
-        3. そのセグメントの両端の駅が、ともに時刻設定済みセグメントの境界駅である
-           （片方でも時刻設定済みセグメントと共通でない駅（例: B〜XのXや、Y〜CのY）は対象外）
-        """
-        model = index.model()
-        row, col = index.row(), index.column()
-        num_headers = len(model.row_headers)
-        row_idx = row - num_headers
-        if not (0 <= row_idx < len(model.station_rows)):
-            return False
-
-        row_def = model.station_rows[row_idx]
-        stop_idx = row_def["stop_idx"]
-        config = model.full_stop_configs[stop_idx]
-
-        # 条件1: セグメント境界の駅でなければ対象外
-        if not (config.get("is_segment_start") or config.get("is_segment_end")):
-            return False
-
+    def _get_train_placeholder_cache(self, model, col):
+        """列車ごとのプレースホルダー（記号・色）計算結果をキャッシュして返す。"""
+        if col < 0 or col >= len(model.train_ids):
+            return None
         train_id = model.train_ids[col]
         route = model.project.routes.get(model.route_id)
         if not route:
-            return False
+            return None
         train_key = "inbound_trains" if model.direction == "inbound" else "outbound_trains"
         m_train = route.get(train_key, {}).get(train_id)
         if not m_train:
-            return False
+            return None
 
-        stops = m_train.get("stops", [])
-        timed_indices = {s["stop_idx"] for s in stops if s.get("arrival_time") or s.get("departure_time")}
+        # キャッシュ済みなら再利用
+        cached = m_train.get("_placeholder_cache")
+        if cached is not None:
+            return cached
+
+        # model.py で事前計算された _timed_stop_indices があればそれを利用
+        timed_indices = m_train.get("_timed_stop_indices")
+        if timed_indices is None:
+            stops = m_train.get("stops", [])
+            timed_indices = {s["stop_idx"] for s in stops if s.get("arrival_time") or s.get("departure_time")}
+
+        full_stops = model.full_stop_configs
+        red_color = QColor("#cc3333")
+
+        cache = {}
         if not timed_indices:
-            return False
+            # 全駅未入力の場合は全駅「・・」(グレー)
+            cache = {"default": ("・・", None)}
+            m_train["_placeholder_cache"] = cache
+            return cache
 
-        # 時刻が設定されたセグメントのIDセットを収集
+        first_idx = min(timed_indices)
+        last_idx = max(timed_indices)
+
+        # 飛ばされたセグメントの判定に必要な情報を事前収集
         segments_with_time = set()
         for t_idx in timed_indices:
-            if t_idx < len(model.full_stop_configs):
-                segments_with_time.add(model.full_stop_configs[t_idx]["segment_id"])
+            if t_idx < len(full_stops):
+                segments_with_time.add(full_stops[t_idx]["segment_id"])
 
-        # 時刻設定済みセグメントが1つ以下なら対象外（連続しない複数のセグメントが必要）
-        if len(segments_with_time) <= 1:
-            return False
-
-        # 全セグメントIDを出現順のリストとして取得
-        all_segment_ids_ordered = []
-        seen_segs = set()
-        for cfg in model.full_stop_configs:
-            seg_id = cfg["segment_id"]
-            if seg_id not in seen_segs:
-                all_segment_ids_ordered.append(seg_id)
-                seen_segs.add(seg_id)
-
-        # 時刻設定済みセグメントの順序上の位置を取得
-        timed_seg_positions = sorted(
-            all_segment_ids_ordered.index(sid) for sid in segments_with_time
-            if sid in all_segment_ids_ordered
-        )
-
-        # すべて連続していれば飛ばされたセグメントは存在しない
-        if timed_seg_positions[-1] - timed_seg_positions[0] + 1 == len(timed_seg_positions):
-            return False
-
-        # 時刻設定済みセグメントの境界駅の station_id セットを収集
-        # 異なる路線では同じ駅でも station_entry_id が異なるため、station_id で比較する
+        skipped_seg_ids = set()
         timed_boundary_station_ids = set()
-        for cfg in model.full_stop_configs:
-            if cfg["segment_id"] in segments_with_time:
-                if cfg.get("is_segment_start") or cfg.get("is_segment_end"):
+        seg_boundary_station_map = {}
+
+        if len(segments_with_time) > 1:
+            all_segment_ids_ordered = []
+            seen_segs = set()
+            for cfg in full_stops:
+                seg_id = cfg["segment_id"]
+                if seg_id not in seen_segs:
+                    all_segment_ids_ordered.append(seg_id)
+                    seen_segs.add(seg_id)
+
+            timed_seg_positions = sorted(
+                all_segment_ids_ordered.index(sid) for sid in segments_with_time
+                if sid in all_segment_ids_ordered
+            )
+
+            if timed_seg_positions[-1] - timed_seg_positions[0] + 1 != len(timed_seg_positions):
+                first_pos = timed_seg_positions[0]
+                last_pos = timed_seg_positions[-1]
+                skipped_seg_ids = {
+                    all_segment_ids_ordered[i]
+                    for i in range(first_pos, last_pos + 1)
+                    if all_segment_ids_ordered[i] not in segments_with_time
+                }
+
+                for cfg in full_stops:
                     sid = cfg.get("station_id")
-                    if sid:
-                        timed_boundary_station_ids.add(sid)
+                    if cfg["segment_id"] in segments_with_time:
+                        if (cfg.get("is_segment_start") or cfg.get("is_segment_end")) and sid:
+                            timed_boundary_station_ids.add(sid)
+                    elif cfg["segment_id"] in skipped_seg_ids:
+                        seg_id = cfg["segment_id"]
+                        if seg_id not in seg_boundary_station_map:
+                            seg_boundary_station_map[seg_id] = [None, None]
+                        if cfg.get("is_segment_start"):
+                            seg_boundary_station_map[seg_id][0] = sid
+                        if cfg.get("is_segment_end"):
+                            seg_boundary_station_map[seg_id][1] = sid
 
-        # 飛ばされたセグメントのIDセットを特定
-        first_pos = timed_seg_positions[0]
-        last_pos = timed_seg_positions[-1]
-        skipped_seg_ids = {
-            all_segment_ids_ordered[i]
-            for i in range(first_pos, last_pos + 1)
-            if all_segment_ids_ordered[i] not in segments_with_time
-        }
+        # セグメント範囲の特定と各駅stop_idxごとの記号・色を事前解決
+        # セグメント単位で any_in_segment を計算
+        segment_has_time = {}
+        for cfg in full_stops:
+            s_id = cfg["segment_id"]
+            if s_id not in segment_has_time:
+                segment_has_time[s_id] = (s_id in segments_with_time)
 
-        if not skipped_seg_ids:
-            return False
+        for stop_idx, cfg in enumerate(full_stops):
+            if stop_idx <= first_idx or stop_idx >= last_idx:
+                sym = "・・"
+                color = None
+            else:
+                s_id = cfg.get("segment_id")
+                has_time = segment_has_time.get(s_id, False)
+                is_boundary = bool(cfg.get("is_segment_start") or cfg.get("is_segment_end"))
 
-        # 条件2: 現在の駅が飛ばされたセグメントに属しているか
-        current_seg_id = config["segment_id"]
-        if current_seg_id not in skipped_seg_ids:
-            return False
+                if has_time:
+                    sym = "ﾚ"
+                    color = red_color if is_boundary else None
+                else:
+                    sym = "| |"
+                    is_pipe_red = False
+                    if is_boundary and (s_id in skipped_seg_ids):
+                        b_start, b_end = seg_boundary_station_map.get(s_id, (None, None))
+                        if b_start in timed_boundary_station_ids and b_end in timed_boundary_station_ids:
+                            is_pipe_red = True
+                    color = red_color if is_pipe_red else None
 
-        # 条件3: 現在の飛ばされたセグメントの両端の駅が、
-        #         ともに時刻設定済みセグメントの境界駅であるかを確認
-        #         station_id で比較する（異なる路線では station_entry_id が異なるため）
-        seg_start_station_id = None
-        seg_end_station_id = None
-        for cfg in model.full_stop_configs:
-            if cfg["segment_id"] == current_seg_id:
-                if cfg.get("is_segment_start"):
-                    seg_start_station_id = cfg.get("station_id")
-                if cfg.get("is_segment_end"):
-                    seg_end_station_id = cfg.get("station_id")
+            cache[stop_idx] = (sym, color)
 
-        if seg_start_station_id not in timed_boundary_station_ids:
-            return False
-        if seg_end_station_id not in timed_boundary_station_ids:
-            return False
+        m_train["_placeholder_cache"] = cache
+        return cache
 
-        return True
-
-    def _get_placeholder_symbol(self, index):
+    def _get_placeholder_info(self, index):
+        """セルインデックスに対するプレースホルダー記号と色を (symbol, color) で返す。"""
         model = index.model()
         row, col = index.row(), index.column()
         num_headers = len(model.row_headers)
         row_idx = row - num_headers
         if not (0 <= row_idx < len(model.station_rows)):
-            return None
-        
+            return None, None
+
         row_def = model.station_rows[row_idx]
         stop_idx = row_def["stop_idx"]
-        
-        train_id = model.train_ids[col]
-        route = model.project.routes.get(model.route_id)
-        if not route: return None
-        train_key = "inbound_trains" if model.direction == "inbound" else "outbound_trains"
-        # stops はマスタ情報を参照
-        m_train = route.get(train_key, {}).get(train_id)
-        if not m_train: return None
-        
-        stops = m_train.get("stops", [])
-        # 時刻が入っている(未入力でない)stop_idxの集合を取得
-        timed_indices = {s["stop_idx"] for s in stops if s.get("arrival_time") or s.get("departure_time")}
-        
-        # 全駅の発着時刻が未入力の場合
-        if not timed_indices:
-            return "・・"
-            
-        first_idx = min(timed_indices)
-        last_idx = max(timed_indices)
-        
-        # 始発駅着時刻以前のセルと終着駅発時刻以降のセル
-        if stop_idx <= first_idx or stop_idx >= last_idx:
-            return "・・"
-            
-        # 始発から終着の間にある駅。セグメントの範囲を特定する
-        seg_start = stop_idx
-        while seg_start > 0 and not model.full_stop_configs[seg_start].get("is_segment_start"):
-            seg_start -= 1
-        seg_end = stop_idx
-        while seg_end < len(model.full_stop_configs) - 1 and not model.full_stop_configs[seg_end].get("is_segment_end"):
-            seg_end += 1
-            
-        # セグメント内のいずれかの駅に時刻が入っているか
-        any_in_segment = any(seg_start <= idx <= seg_end for idx in timed_indices)
-        return "ﾚ" if any_in_segment else "| |"
+
+        cache = self._get_train_placeholder_cache(model, col)
+        if not cache:
+            return None, None
+
+        if "default" in cache:
+            return cache["default"]
+        return cache.get(stop_idx, (None, None))
