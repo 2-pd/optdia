@@ -1,9 +1,10 @@
 import copy
+import html
 import re
 from PySide6.QtCore import Qt, QModelIndex, QSize
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QPushButton, QGroupBox, QLineEdit,
+    QAbstractItemView, QDialog, QVBoxLayout, QHBoxLayout, QPushButton, QGroupBox, QLineEdit,
     QComboBox, QLabel, QScrollArea, QWidget, QListWidget, QListWidgetItem,
     QCheckBox, QPlainTextEdit, QMessageBox, QRadioButton, QButtonGroup, QSpinBox
 )
@@ -117,6 +118,180 @@ class TrainPicker(QDialog):
         self.selected_train_id = item.data(Qt.UserRole)
         self.accept()
 
+# 運転ダイヤ別列車の分離ダイアログ
+class SeparateTrainByDiagramDialog(QDialog):
+    def __init__(self, parent, project: OptDiaProject, train_id: str, current_diagram_id: str, route_id: str, direction: str):
+        super().__init__(parent)
+        self.project = project
+        self.train_id = train_id
+        self.current_diagram_id = current_diagram_id
+        self.route_id = route_id
+        self.direction = direction
+
+        self.setWindowTitle("他の運転ダイヤから列車を分離")
+        self.resize(540, 480)
+
+        route = project.routes.get(route_id, {})
+        train_key = "inbound_trains" if direction == "inbound" else "outbound_trains"
+        m_train = route.get(train_key, {}).get(train_id, {})
+        train_number = m_train.get("train_number") or "(番号なし)"
+        tt_id = m_train.get("train_type_id")
+        tt = project.train_types.get(tt_id) if tt_id else None
+        main_color = tt.get("main_color", "#333333") if tt else "#333333"
+        active_diagram_ids = m_train.get("_diagram_ids", [])
+
+        layout = QVBoxLayout(self)
+
+        desc_label = QLabel(
+            "複数の運転ダイヤに設定されている列車を、2つの運転ダイヤグループで個別に運転される列車として切り分けることができます。"
+        )
+        desc_label.setWordWrap(True)
+        desc_label.setProperty("class", "informational_text")
+        layout.addWidget(desc_label)
+
+        train_label = QLabel(
+            f'対象列車の列車番号: <span style="color: {main_color}; font-weight: bold;">{html.escape(train_number)}</span>'
+        )
+        layout.addWidget(train_label)
+
+        lists_layout = QHBoxLayout()
+
+        # 1つ目の垂直レイアウト: グループA
+        group_a_layout = QVBoxLayout()
+        group_a_label = QLabel("グループA")
+        font_a = group_a_label.font()
+        font_a.setBold(True)
+        group_a_label.setFont(font_a)
+        group_a_layout.addWidget(group_a_label)
+
+        self.list_a = QListWidget()
+        self._configure_list_widget(self.list_a)
+        group_a_layout.addWidget(self.list_a)
+        lists_layout.addLayout(group_a_layout)
+
+        # 2つ目の垂直レイアウト: 移動ボタン
+        btn_layout = QVBoxLayout()
+        btn_layout.addStretch()
+        self.to_b_btn = QPushButton("→")
+        self.to_a_btn = QPushButton("←")
+        self.to_b_btn.setFixedWidth(40)
+        self.to_a_btn.setFixedWidth(40)
+        btn_layout.addWidget(self.to_b_btn)
+        btn_layout.addWidget(self.to_a_btn)
+        btn_layout.addStretch()
+        lists_layout.addLayout(btn_layout)
+
+        # 3つ目の垂直レイアウト: グループB
+        group_b_layout = QVBoxLayout()
+        group_b_label = QLabel("グループB")
+        font_b = group_b_label.font()
+        font_b.setBold(True)
+        group_b_label.setFont(font_b)
+        group_b_layout.addWidget(group_b_label)
+
+        self.list_b = QListWidget()
+        self._configure_list_widget(self.list_b)
+        group_b_layout.addWidget(self.list_b)
+        lists_layout.addLayout(group_b_layout)
+
+        layout.addLayout(lists_layout)
+
+        drag_label = QLabel("運転ダイヤはドラッグ操作でも別のグループへ移動できます。")
+        drag_label.setProperty("class", "informational_text")
+        layout.addWidget(drag_label)
+
+        layout.addSpacing(20)
+
+        # 初期データ設定
+        for did in project.diagrams_order:
+            if did not in active_diagram_ids:
+                continue
+            diag = project.diagrams.get(did, {})
+            item = QListWidgetItem(diag.get("diagram_name", did))
+            item.setData(Qt.UserRole, did)
+            if did == current_diagram_id:
+                item_font = item.font()
+                item_font.setBold(True)
+                item.setFont(item_font)
+                self.list_b.addItem(item)
+            else:
+                self.list_a.addItem(item)
+
+        bottom_buttons = QHBoxLayout()
+        bottom_buttons.addStretch()
+        ok_btn = QPushButton("OK")
+        ok_btn.setProperty("class", "ok_button")
+        cancel_btn = QPushButton("キャンセル")
+        bottom_buttons.addWidget(ok_btn)
+        bottom_buttons.addWidget(cancel_btn)
+        layout.addLayout(bottom_buttons)
+
+        self.to_b_btn.clicked.connect(lambda: self._move_selected(self.list_a, self.list_b))
+        self.to_a_btn.clicked.connect(lambda: self._move_selected(self.list_b, self.list_a))
+        ok_btn.clicked.connect(self._on_ok)
+        cancel_btn.clicked.connect(self.reject)
+
+    def _configure_list_widget(self, list_widget: QListWidget):
+        list_widget.setDragEnabled(True)
+        list_widget.setAcceptDrops(True)
+        list_widget.setDragDropMode(QAbstractItemView.DragDrop)
+        list_widget.setDefaultDropAction(Qt.MoveAction)
+        list_widget.setSelectionMode(QAbstractItemView.ExtendedSelection)
+
+    def _move_selected(self, src: QListWidget, dst: QListWidget):
+        selected_rows = sorted((src.row(item) for item in src.selectedItems()), reverse=True)
+        taken_items = [src.takeItem(row) for row in selected_rows]
+        for item in reversed(taken_items):
+            dst.addItem(item)
+
+    def _on_ok(self):
+        if self.list_a.count() == 0:
+            QMessageBox.warning(self, "エラー", "グループAに運転ダイヤがありません")
+            return
+        if self.list_b.count() == 0:
+            QMessageBox.warning(self, "エラー", "グループBに運転ダイヤがありません")
+            return
+
+        route = self.project.routes.get(self.route_id)
+        if not route:
+            self.accept()
+            return
+
+        train_key = "inbound_trains" if self.direction == "inbound" else "outbound_trains"
+        order_key = train_key + "_order"
+        m_trains = route.get(train_key, {})
+        orig_m_train = m_trains.get(self.train_id)
+        if not orig_m_train:
+            self.accept()
+            return
+
+        group_a_ids = [self.list_a.item(i).data(Qt.UserRole) for i in range(self.list_a.count())]
+        group_b_ids = [self.list_b.item(i).data(Qt.UserRole) for i in range(self.list_b.count())]
+
+        while True:
+            new_train_id = generate_random_id()
+            if new_train_id not in m_trains:
+                break
+
+        new_m_train = copy.deepcopy(orig_m_train)
+        new_m_train["_diagram_ids"] = list(group_b_ids)
+        orig_m_train["_diagram_ids"] = list(group_a_ids)
+        m_trains[new_train_id] = new_m_train
+
+        tbd_map = route.get("trains_by_diagram", {})
+        for did in group_b_ids:
+            tbd = tbd_map.get(did, {})
+            d_trains = tbd.get(train_key)
+            order = tbd.get(order_key)
+            if d_trains is not None and self.train_id in d_trains:
+                d_train = d_trains.pop(self.train_id)
+                d_train["train_id"] = new_train_id
+                d_trains[new_train_id] = d_train
+            if order is not None and self.train_id in order:
+                order[order.index(self.train_id)] = new_train_id
+
+        self.accept()
+
 # 運転ダイヤの選択ダイアログ
 class DiagramPicker(QDialog):
     def __init__(self, parent, project: OptDiaProject, train_id, current_diagram_id: str, route_id: str, direction: str):
@@ -174,6 +349,13 @@ class DiagramPicker(QDialog):
             
         scroll.setWidget(scroll_content)
         layout.addWidget(scroll)
+
+        checked_count = sum(1 for cb in self.checkboxes.values() if cb.isChecked())
+        if checked_count > 1:
+            separate_btn = QPushButton("他の運転ダイヤから列車を分離")
+            separate_btn.clicked.connect(self._on_separate_train)
+            separate_btn.setProperty("class", "text_button")
+            layout.addWidget(separate_btn)
         
         buttons = QHBoxLayout()
         select_all_btn = QPushButton("全て選択")
@@ -189,6 +371,14 @@ class DiagramPicker(QDialog):
         select_all_btn.clicked.connect(self._on_select_all)
         ok_btn.clicked.connect(self._on_ok)
         cancel_btn.clicked.connect(self.reject)
+
+    def _on_separate_train(self):
+        dlg = SeparateTrainByDiagramDialog(
+            self, self.project, self.train_id, self.current_diagram_id, self.route_id, self.direction
+        )
+        if dlg.exec() == QDialog.Accepted:
+            self._set_modified()
+            self.accept()
 
     def _on_select_all(self):
         """すべてのチェックボックスを選択状態にする（ただし、無効化されているものは除く）"""
