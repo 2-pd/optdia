@@ -2165,11 +2165,42 @@ class AutoGenerateTrainNumberDialog(QDialog):
             "&nbsp;&nbsp;{cc0} : 始発時刻順に毎時0から付番される偶数のみのカウンター(2桁となるようゼロ埋め)<br>"
             "&nbsp;&nbsp;{cc1} : 始発時刻順に毎時1から付番される奇数のみのカウンター(2桁となるようゼロ埋め)<br>"
             "&nbsp;&nbsp;{cc2} : 始発時刻順に毎時2から付番される偶数のみのカウンター(2桁となるようゼロ埋め)<br>"
+            "&nbsp;&nbsp;{ti} : 各種別で始発時刻順に1から付番されるカウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{ti0} : 各種別で始発時刻順に0から付番される偶数カウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{ti1} : 各種別で始発時刻順に1から付番される奇数カウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{ti2} : 各種別で始発時刻順に2から付番される偶数カウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{tii} : 各種別で始発時刻順に1から付番されるカウンター(2桁にゼロ埋め)<br>"
+            "&nbsp;&nbsp;{tii0} : 各種別で始発時刻順に0から付番される偶数カウンター(2桁にゼロ埋め)<br>"
+            "&nbsp;&nbsp;{tii1} : 各種別で始発時刻順に1から付番される奇数カウンター(2桁にゼロ埋め)<br>"
+            "&nbsp;&nbsp;{tii2} : 各種別で始発時刻順に2から付番される偶数カウンター(2桁にゼロ埋め)<br>"
+            "&nbsp;&nbsp;{tc} : 各種別で始発時刻順に毎時1から付番されるカウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{tc0} : 各種別で始発時刻順に毎時0から付番される偶数カウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{tc1} : 各種別で始発時刻順に毎時1から付番される奇数カウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{tc2} : 各種別で始発時刻順に毎時2から付番される偶数カウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{tcc} : 各種別で始発時刻順に毎時1から付番されるカウンター(2桁にゼロ埋め)<br>"
+            "&nbsp;&nbsp;{tcc0} : 各種別で始発時刻順に毎時0から付番される偶数カウンター(2桁にゼロ埋め)<br>"
+            "&nbsp;&nbsp;{tcc1} : 各種別で始発時刻順に毎時1から付番される奇数カウンター(2桁にゼロ埋め)<br>"
+            "&nbsp;&nbsp;{tcc2} : 各種別で始発時刻順に毎時2から付番される偶数カウンター(2桁にゼロ埋め)<br>"
+            "&nbsp;&nbsp;{oi} : 各運用で始発時刻順に1から付番されるカウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{oi0} : 各運用で始発時刻順に0から付番される偶数カウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{oi1} : 各運用で始発時刻順に1から付番される奇数カウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{oi2} : 各運用で始発時刻順に2から付番される偶数カウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{oii} : 各運用で始発時刻順に1から付番されるカウンター(2桁にゼロ埋め)<br>"
+            "&nbsp;&nbsp;{oii0} : 各運用で始発時刻順に0から付番される偶数カウンター(2桁にゼロ埋め)<br>"
+            "&nbsp;&nbsp;{oii1} : 各運用で始発時刻順に1から付番される奇数カウンター(2桁にゼロ埋め)<br>"
+            "&nbsp;&nbsp;{oii2} : 各運用で始発時刻順に2から付番される偶数カウンター(2桁にゼロ埋め)<br>"
+            "&nbsp;&nbsp;{oc} : 各運用で始発時刻順に毎時1から付番されるカウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{oc0} : 各運用で始発時刻順に毎時0から付番される偶数カウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{oc1} : 各運用で始発時刻順に毎時1から付番される奇数カウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{oc2} : 各運用で始発時刻順に毎時2から付番される偶数カウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{occ} : 各運用で始発時刻順に毎時1から付番されるカウンター(2桁にゼロ埋め)<br>"
+            "&nbsp;&nbsp;{occ0} : 各運用で始発時刻順に毎時0から付番される偶数カウンター(2桁にゼロ埋め)<br>"
+            "&nbsp;&nbsp;{occ1} : 各運用で始発時刻順に毎時1から付番される奇数カウンター(2桁にゼロ埋め)<br>"
+            "&nbsp;&nbsp;{occ2} : 各運用で始発時刻順に毎時2から付番される偶数カウンター(2桁にゼロ埋め)<br>"
             "&nbsp;&nbsp;{a} : 同じ列車番号が複数存在する場合、始発時刻順にaからアルファベットを付与"
         )
         desc_label = QLabel(desc_text)
         desc_label.setProperty("class", "informational_text")
-        desc_label.setWordWrap(True)
         desc_label.setAlignment(Qt.AlignTop)
 
         desc_scroll = QScrollArea()
@@ -2262,6 +2293,19 @@ class AutoGenerateTrainNumberDialog(QDialog):
             n = (n // 26) - 1
         return res
 
+    def _assign_counter_fields(self, records, prefix: str):
+        """始発時刻順に並んだレコード群に対してカウンター変数を割り当てる"""
+        double_prefix = prefix + prefix[-1]
+        for idx, rec in enumerate(records):
+            rec[prefix] = str(idx + 1)
+            rec[f"{prefix}0"] = str(idx * 2)
+            rec[f"{prefix}1"] = str(idx * 2 + 1)
+            rec[f"{prefix}2"] = str(2 + idx * 2)
+            rec[double_prefix] = str(idx + 1).zfill(2)
+            rec[f"{double_prefix}0"] = str(idx * 2).zfill(2)
+            rec[f"{double_prefix}1"] = str(idx * 2 + 1).zfill(2)
+            rec[f"{double_prefix}2"] = str(2 + idx * 2).zfill(2)
+
     def _generate_for_direction(self, direction: str, pattern: str, target_type: str, overwrite: bool):
         route = self.project.routes.get(self.route_id, {})
         train_key = "inbound_trains" if direction == "inbound" else "outbound_trains"
@@ -2294,6 +2338,7 @@ class AutoGenerateTrainNumberDialog(QDialog):
                 continue
 
             dep_sec = self._get_first_departure_seconds(m_train)
+            g_val, o_val = self._get_operation_group_and_op(d_train)
             train_records.append({
                 "tid": tid,
                 "d_train": d_train,
@@ -2301,7 +2346,10 @@ class AutoGenerateTrainNumberDialog(QDialog):
                 "dep_sec": dep_sec if dep_sec is not None else float("inf"),
                 "first_stop": self._get_first_timed_stop(m_train),
                 "last_stop": self._get_last_timed_stop(m_train),
+                "tt_id": tt_id,
                 "tt_data": tt_data,
+                "g_val": g_val,
+                "o_val": o_val,
                 "current_num": current_num
             })
 
@@ -2309,33 +2357,36 @@ class AutoGenerateTrainNumberDialog(QDialog):
         train_records.sort(key=lambda r: r["dep_sec"])
 
         # カウンターの計算
-        for idx, rec in enumerate(train_records):
-            rec["i"] = str(idx + 1)
-            rec["i0"] = str(idx * 2)
-            rec["i1"] = str(idx * 2 + 1)
-            rec["i2"] = str(2 + idx * 2)
-            rec["ii"] = str(idx + 1).zfill(2)
-            rec["ii0"] = str(idx * 2).zfill(2)
-            rec["ii1"] = str(idx * 2 + 1).zfill(2)
-            rec["ii2"] = str(2 + idx * 2).zfill(2)
+        self._assign_counter_fields(train_records, "i")
 
-        # 毎時カウンターの計算
+        # 毎時・種別・運用番号カウンターの計算
         hourly_groups = {}
+        type_groups = {}
+        type_hourly_groups = {}
+        op_groups = {}
+        op_hourly_groups = {}
         for rec in train_records:
             sec = rec["dep_sec"]
             hour_bucket = (sec // 3600) if sec != float("inf") else -1
-            hourly_groups.setdefault(hour_bucket, []).append(rec)
+            tt_key = rec["tt_id"] or ""
+            op_key = rec["o_val"]
 
-        for bucket, recs in hourly_groups.items():
-            for idx, rec in enumerate(recs):
-                rec["c"] = str(idx + 1)
-                rec["c0"] = str(idx * 2)
-                rec["c1"] = str(idx * 2 + 1)
-                rec["c2"] = str(2 + idx * 2)
-                rec["cc"] = str(idx + 1).zfill(2)
-                rec["cc0"] = str(idx * 2).zfill(2)
-                rec["cc1"] = str(idx * 2 + 1).zfill(2)
-                rec["cc2"] = str(2 + idx * 2).zfill(2)
+            hourly_groups.setdefault(hour_bucket, []).append(rec)
+            type_groups.setdefault(tt_key, []).append(rec)
+            type_hourly_groups.setdefault((tt_key, hour_bucket), []).append(rec)
+            op_groups.setdefault(op_key, []).append(rec)
+            op_hourly_groups.setdefault((op_key, hour_bucket), []).append(rec)
+
+        for recs in hourly_groups.values():
+            self._assign_counter_fields(recs, "c")
+        for recs in type_groups.values():
+            self._assign_counter_fields(recs, "ti")
+        for recs in type_hourly_groups.values():
+            self._assign_counter_fields(recs, "tc")
+        for recs in op_groups.values():
+            self._assign_counter_fields(recs, "oi")
+        for recs in op_hourly_groups.values():
+            self._assign_counter_fields(recs, "oc")
 
         # 各列車の変数を解決して仮列車番号を生成
         for rec in train_records:
@@ -2354,7 +2405,8 @@ class AutoGenerateTrainNumberDialog(QDialog):
             nn_val = str(named_num).zfill(2) if named_num is not None else ""
 
             # {g}, {o}, {o-1}
-            g_val, o_val = self._get_operation_group_and_op(d_train)
+            g_val = rec["g_val"]
+            o_val = rec["o_val"]
             o_minus_1_val = self._decrement_operation_number(o_val)
 
             # {s}, {d}
@@ -2406,6 +2458,13 @@ class AutoGenerateTrainNumberDialog(QDialog):
                 "{cc1}": rec["cc1"],
                 "{cc2}": rec["cc2"],
             }
+            for prefix in ("ti", "tc", "oi", "oc"):
+                double_prefix = prefix + prefix[-1]
+                for suffix in ("", "0", "1", "2"):
+                    key = f"{prefix}{suffix}"
+                    double_key = f"{double_prefix}{suffix}"
+                    var_map[f"{{{key}}}"] = rec[key]
+                    var_map[f"{{{double_key}}}"] = rec[double_key]
 
             tokens = re.split(r"(\{[^{}]+\})", pattern)
             res_parts = []
