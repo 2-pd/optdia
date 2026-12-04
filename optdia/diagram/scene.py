@@ -716,9 +716,14 @@ class DiagramScene(QGraphicsScene):
         pen_normal = QPen(QColor("#dddddd"), 1)
         pen_major = QPen(QColor("#aaaaaa"), 2)
 
-        # 発着番線占有表エリアの背景（薄い灰色のドット柄）を描画
+        # 発着番線占有表エリアの背景（路線色を30%に薄めたドット柄）を描画
+        seg_to_line_id = {}
+        if self.project and self.selected_target == "route" and self.route_id:
+            route = self.project.routes.get(self.route_id, {})
+            for seg in route.get("line_segments", []):
+                seg_to_line_id[seg.get("segment_id")] = seg.get("line_id")
+
         rendered_areas = set()
-        brush_track_chart = QBrush(QColor("#eeeeee"), Qt.Dense6Pattern)
         pen_none = QPen(Qt.NoPen)
         for st in stations_data:
             if st.get("is_track_entry", False):
@@ -726,6 +731,21 @@ class DiagramScene(QGraphicsScene):
                 bot_y = st.get("station_y_bottom")
                 if top_y is not None and bot_y is not None and (top_y, bot_y) not in rendered_areas:
                     rendered_areas.add((top_y, bot_y))
+                    line_id = seg_to_line_id.get(st.get("segment_id")) if self.selected_target == "route" else self.selected_target
+                    line_obj = self.project.lines.get(line_id, {}) if (self.project and line_id) else {}
+                    line_color_hex = line_obj.get("line_color")
+                    if line_color_hex:
+                        base_c = QColor(line_color_hex)
+                        if base_c.isValid():
+                            r = int(255 - (255 - base_c.red()) * 0.3)
+                            g = int(255 - (255 - base_c.green()) * 0.3)
+                            b = int(255 - (255 - base_c.blue()) * 0.3)
+                            dot_color = QColor(r, g, b)
+                        else:
+                            dot_color = QColor("#eeeeee")
+                    else:
+                        dot_color = QColor("#eeeeee")
+                    brush_track_chart = QBrush(dot_color, Qt.Dense6Pattern)
                     h = bot_y - top_y
                     bg_rect = self.addRect(0, top_y, line_end_x, h, pen_none, brush_track_chart)
                     bg_rect.setZValue(-1)
@@ -865,6 +885,7 @@ class DiagramScene(QGraphicsScene):
         current_stops = []
         all_subpath_stops = []
         prev_seg_id = None
+        prev_stop_info = None
 
         # 連続する駅のY座標の推移を追跡するために、前回の駅位置(y)を保持
         last_y = None
@@ -879,7 +900,11 @@ class DiagramScene(QGraphicsScene):
                     seen_occ.add(occ_key)
                     track_chart_stations.append(st)
 
+        skip_next_stop = False
         for stop_idx, stop in enumerate(stops):
+            if skip_next_stop:
+                skip_next_stop = False
+                continue
 
             seg_id = stop.get("segment_id")
             eid = stop.get("station_entry_id")
@@ -903,6 +928,7 @@ class DiagramScene(QGraphicsScene):
                 current_label_subpath = []
                 current_stops = []
                 prev_seg_id = None
+                prev_stop_info = None
                 last_y = None
                 continue
 
@@ -917,6 +943,7 @@ class DiagramScene(QGraphicsScene):
                 current_label_subpath = []
                 current_stops = []
                 prev_seg_id = None
+                prev_stop_info = None
                 last_y = None
                 continue
 
@@ -935,6 +962,51 @@ class DiagramScene(QGraphicsScene):
                     current_label_subpath = []
                     current_stops = []
                     last_y = None
+
+                    # 部分区間が飛んだ場合でも、前のstopの駅と現在の部分区間内の駅が同一駅(station_id一致)なら
+                    # 現在の部分区間側のその駅(発着番線占有表エリア等)からパスを開始し、垂直線を接続する
+                    if prev_stop_info is not None:
+                        p_sid = prev_stop_info["station_id"]
+                        p_dep_x = prev_stop_info["dep_x"]
+                        p_trk_id = prev_stop_info["track_id"]
+                        p_is_passing = prev_stop_info["is_passing"]
+                        jump_entries = [
+                            st for st in stations_data
+                            if (st.get("segment_id") == seg_id or seg_id in st.get("alt_segment_ids", set()))
+                            and st.get("station_id") == p_sid
+                        ]
+                        if jump_entries:
+                            j_first = jump_entries[0]
+                            curr_st_y = None
+                            for st in stations_data:
+                                if (st.get("segment_id") == seg_id or seg_id in st.get("alt_segment_ids", set())) and (
+                                    st.get("station_entry_id") == eid or eid in st.get("alt_station_entry_ids", set())
+                                ):
+                                    curr_st_y = st.get("station_y_top") if st.get("is_track_entry") else st.get("y")
+                                    break
+                            if j_first.get("is_track_entry", False):
+                                j_top = j_first["station_y_top"]
+                                j_bottom = j_first["station_y_bottom"]
+                                j_exit_bottom = (curr_st_y >= j_bottom) if curr_st_y is not None else True
+                                j_exit_y = j_bottom if j_exit_bottom else j_top
+                                j_entry_y = j_top if j_exit_bottom else j_bottom
+                                if p_is_passing:
+                                    track_vertical_segments.append((p_dep_x, j_entry_y, j_exit_y))
+                                else:
+                                    j_trk_y = None
+                                    if p_trk_id:
+                                        for je in jump_entries:
+                                            if je.get("track_id") == p_trk_id:
+                                                j_trk_y = je["y"]
+                                                break
+                                    if j_trk_y is None:
+                                        j_trk_y = j_first["y"]
+                                    track_vertical_segments.append((p_dep_x, j_trk_y, j_exit_y))
+                                current_subpath = [(p_dep_x, j_exit_y)]
+                                last_y = j_exit_y
+                            else:
+                                current_subpath = [(p_dep_x, j_first["y"])]
+                                last_y = j_first["y"]
 
             # stations_data 内で一致する駅を検索
             # 発着番線占有表表示の駅は同一駅が複数行(trackごと)に並んでいる
@@ -963,6 +1035,7 @@ class DiagramScene(QGraphicsScene):
                 current_label_subpath = []
                 current_stops = []
                 prev_seg_id = None
+                prev_stop_info = None
                 last_y = None
                 continue
 
@@ -984,6 +1057,26 @@ class DiagramScene(QGraphicsScene):
                     first_entry = matching_entries[0]
 
             is_track_chart = first_entry.get("is_track_entry", False)
+
+            # 部分区間の境界駅で統合された同一駅が連続する2つのstopとして存在する場合、
+            # 1つの停車/通過として統合して処理する
+            next_stop_idx_offset = 0
+            if stop_idx + 1 < len(stops):
+                next_stop = stops[stop_idx + 1]
+                next_seg_id = next_stop.get("segment_id")
+                next_eid = next_stop.get("station_entry_id")
+                next_arr_sec = self._time_to_seconds(next_stop.get("arrival_time"))
+                next_dep_sec = self._time_to_seconds(next_stop.get("departure_time"))
+                if (target_segment_ids is None or next_seg_id in target_segment_ids) and (next_arr_sec is not None or next_dep_sec is not None):
+                    if any(st.get("station_entry_id") == next_eid or next_eid in st.get("alt_station_entry_ids", set()) for st in matching_entries):
+                        if arr_sec is None:
+                            arr_sec = dep_sec
+                        dep_sec = next_dep_sec if next_dep_sec is not None else next_arr_sec
+                        assigned_track_id = assigned_track_id or next_stop.get("track_id")
+                        if stop_type == 0 and next_stop.get("stop_type", 1) != 0:
+                            stop_type = next_stop.get("stop_type", 1)
+                        skip_next_stop = True
+                        next_stop_idx_offset = 1
 
             if not is_track_chart:
                 # --- 通常の駅描画 ---
@@ -1079,7 +1172,7 @@ class DiagramScene(QGraphicsScene):
                 else:
                     # 次の駅を探して方向を推測
                     next_y = None
-                    for next_s in stops[stop_idx + 1:]:
+                    for next_s in stops[stop_idx + 1 + next_stop_idx_offset:]:
                         n_eid = next_s.get("station_entry_id")
                         for st in stations_data:
                             if st.get("station_entry_id") == n_eid:
@@ -1095,7 +1188,13 @@ class DiagramScene(QGraphicsScene):
                 # 出る方向(exiting direction): 次の駅の位置から判定
                 exiting_towards_bottom = True
                 next_y = None
-                for next_s in stops[stop_idx + 1:]:
+                for next_s in stops[stop_idx + 1 + next_stop_idx_offset:]:
+                    n_seg_id = next_s.get("segment_id")
+                    if segment_indices is not None and n_seg_id != seg_id:
+                        curr_idx = segment_indices.get(seg_id)
+                        next_idx = segment_indices.get(n_seg_id)
+                        if curr_idx is None or next_idx is None or abs(next_idx - curr_idx) > 1:
+                            break
                     n_eid = next_s.get("station_entry_id")
                     for st in stations_data:
                         if st.get("station_entry_id") == n_eid:
@@ -1227,6 +1326,13 @@ class DiagramScene(QGraphicsScene):
 
             current_stops.append(stop)
             prev_seg_id = seg_id
+            p_dep_sec = dep_sec if dep_sec is not None else arr_sec
+            prev_stop_info = {
+                "station_id": first_entry.get("station_id"),
+                "dep_x": (p_dep_sec / 60.0) * self.scale_x,
+                "track_id": assigned_track_id,
+                "is_passing": (stop_type == 0),
+            }
 
         if len(current_subpath) >= 2:
             subpaths.append(current_subpath)
@@ -1441,9 +1547,9 @@ class DiagramScene(QGraphicsScene):
                             "x2": max(x1, x2),
                             "y": y,
                             "path_item": p_item,
-                            "route_id": r_id,
+                            "route_id": rid,
                             "direction": direction,
-                            "train_id": t_id,
+                            "train_id": tid,
                             "train_number": m_train.get("train_number", ""),
                             "main_color": main_color,
                             "station_id": h_info.get("station_id"),
@@ -1904,41 +2010,41 @@ class DiagramScene(QGraphicsScene):
                 orig_trk = sh.get("origin_track")
                 dest_trk = sh.get("destination_track")
 
-                y_orig = self._get_track_y(sh_sid, orig_trk, stations_data)
-                y_dest = self._get_track_y(sh_sid, dest_trk, stations_data, ref_y=y_orig)
-                if y_orig is None or y_dest is None:
+                pair_list = self._get_track_pair_y_list(sh_sid, orig_trk, dest_trk, stations_data)
+                if not pair_list:
                     continue
 
                 x_sh = (sh_sec / 60.0) * self.scale_x
-
-                path = QPainterPath()
-                path.moveTo(x_sh, y_orig)
-                path.lineTo(x_sh, y_dest)
-                item = QGraphicsPathItem(path)
-
                 pen_out_of_time = QPen(QColor("#dddddd"), 2.0, Qt.DotLine)
-                item.setPen(pen_out_of_time)
-                item.setZValue(2)
 
-                shadow = QGraphicsDropShadowEffect()
-                shadow.setColor(QColor("#ee3333"))
-                shadow.setBlurRadius(5)
-                shadow.setOffset(0, 0)
-                item.setGraphicsEffect(shadow)
+                for y_orig, y_dest in pair_list:
+                    path = QPainterPath()
+                    path.moveTo(x_sh, y_orig)
+                    path.lineTo(x_sh, y_dest)
+                    item = QGraphicsPathItem(path)
 
-                self.addItem(item)
+                    item.setPen(pen_out_of_time)
+                    item.setZValue(2)
 
-                if op_id:
-                    self.shunting_segments.append({
-                        "x": x_sh,
-                        "y1": y_orig,
-                        "y2": y_dest,
-                        "station_id": sh_sid,
-                        "operation_id": op_id,
-                        "diagram_id": self.diagram_id,
-                        "origin_track": orig_trk,
-                        "destination_track": dest_trk,
-                    })
+                    shadow = QGraphicsDropShadowEffect()
+                    shadow.setColor(QColor("#ee3333"))
+                    shadow.setBlurRadius(5)
+                    shadow.setOffset(0, 0)
+                    item.setGraphicsEffect(shadow)
+
+                    self.addItem(item)
+
+                    if op_id:
+                        self.shunting_segments.append({
+                            "x": x_sh,
+                            "y1": y_orig,
+                            "y2": y_dest,
+                            "station_id": sh_sid,
+                            "operation_id": op_id,
+                            "diagram_id": self.diagram_id,
+                            "origin_track": orig_trk,
+                            "destination_track": dest_trk,
+                        })
 
         # 5. 始発・終着運用番号ラベルの描画
         self._render_operation_start_end_labels(first_train_ops, last_train_ops)
@@ -2142,6 +2248,37 @@ class DiagramScene(QGraphicsScene):
             return min(candidates, key=lambda y_val: abs(y_val - ref_y))
         return candidates[0]
 
+    def _get_track_y_list(self, station_id, track_id, stations_data):
+        """指定された駅・番線のすべてのオカレンスのY座標リストを返す"""
+        ys = []
+        for st in stations_data:
+            if st.get("station_id") == station_id:
+                if st.get("is_track_entry"):
+                    if st.get("track_id") == track_id:
+                        ys.append(st["y"])
+                else:
+                    ys.append(st["y"])
+        return ys
+
+    def _get_track_pair_y_list(self, station_id, track_a, track_b, stations_data):
+        """指定された駅の各オカレンスにおける (track_aのY, track_bのY) のペアリストを返す"""
+        occurrences = {}
+        for st in stations_data:
+            if st.get("station_id") != station_id:
+                continue
+            if st.get("is_track_entry"):
+                occ_key = ("track", st.get("station_y_top"))
+                occ = occurrences.setdefault(occ_key, {})
+                trk = st.get("track_id")
+                if trk == track_a and "a" not in occ:
+                    occ["a"] = st["y"]
+                if trk == track_b and "b" not in occ:
+                    occ["b"] = st["y"]
+            else:
+                occ_key = ("plain", st.get("y"))
+                occurrences[occ_key] = {"a": st["y"], "b": st["y"]}
+        return [(occ["a"], occ["b"]) for occ in occurrences.values() if "a" in occ and "b" in occ]
+
     def _draw_operation_connecting_path(self, info_prev, info_next, m_train_next, op_info=None, op_id=None, drawn_shunting_ids=None, item_prev=None, item_next=None):
         """
         前の列車の終着駅(x_arr, y_arr)と後の列車の始発駅(x_dep, y_dep)を結ぶパスを描画する。
@@ -2276,51 +2413,57 @@ class DiagramScene(QGraphicsScene):
                 # 水平線分 (2px実線)
                 x1 = (t_prev_sec / 60.0) * self.scale_x
                 x2 = (t_next_sec / 60.0) * self.scale_x
-                y = p_next[1]
-                path = QPainterPath()
-                path.moveTo(x1, y)
-                path.lineTo(x2, y)
-                item = QGraphicsPathItem(path)
-                item.setPen(pen_solid)
-                item.setZValue(2)
-                self.addItem(item)
-                # 当たり判定用メタデータを記録
-                if op_id:
-                    self.track_allocation_segments.append({
-                        "x1": min(x1, x2), "x2": max(x1, x2),
-                        "y1": y, "y2": y,
-                        "is_dotted": False,
-                        "station_id": st_id_next,
-                        "operation_id": op_id,
-                        "diagram_id": self.diagram_id,
-                        "origin_track": track_prev,
-                        "destination_track": track_next,
-                        "start_source": prev_train_source,
-                        "end_source": next_train_source,
-                    })
+                y_list = self._get_track_y_list(st_id_next, track_next, self.stations_data) or [p_next[1]]
+                for y in y_list:
+                    path = QPainterPath()
+                    path.moveTo(x1, y)
+                    path.lineTo(x2, y)
+                    item = QGraphicsPathItem(path)
+                    item.setPen(pen_solid)
+                    item.setZValue(2)
+                    self.addItem(item)
+                    # 当たり判定用メタデータを記録
+                    if op_id:
+                        self.track_allocation_segments.append({
+                            "x1": min(x1, x2), "x2": max(x1, x2),
+                            "y1": y, "y2": y,
+                            "is_dotted": False,
+                            "station_id": st_id_next,
+                            "operation_id": op_id,
+                            "diagram_id": self.diagram_id,
+                            "origin_track": track_prev,
+                            "destination_track": track_next,
+                            "start_source": prev_train_source,
+                            "end_source": next_train_source,
+                        })
             else:
                 # 点線で結ぶ
-                path = QPainterPath()
-                path.moveTo(p_prev[0], p_prev[1])
-                path.lineTo(p_next[0], p_next[1])
-                item = QGraphicsPathItem(path)
-                item.setPen(pen_dotted)
-                item.setZValue(2)
-                self.addItem(item)
-                # 当たり判定用メタデータを記録
-                if op_id:
-                    self.track_allocation_segments.append({
-                        "x1": min(p_prev[0], p_next[0]), "x2": max(p_prev[0], p_next[0]),
-                        "y1": min(p_prev[1], p_next[1]), "y2": max(p_prev[1], p_next[1]),
-                        "is_dotted": True,
-                        "station_id": st_id_next,
-                        "operation_id": op_id,
-                        "diagram_id": self.diagram_id,
-                        "origin_track": track_prev,
-                        "destination_track": track_next,
-                        "start_source": prev_train_source,
-                        "end_source": next_train_source,
-                    })
+                if st_id_prev == st_id_next and track_prev is not None and track_next is not None:
+                    pair_list = self._get_track_pair_y_list(st_id_next, track_prev, track_next, self.stations_data) or [(p_prev[1], p_next[1])]
+                else:
+                    pair_list = [(p_prev[1], p_next[1])]
+                for y1, y2 in pair_list:
+                    path = QPainterPath()
+                    path.moveTo(p_prev[0], y1)
+                    path.lineTo(p_next[0], y2)
+                    item = QGraphicsPathItem(path)
+                    item.setPen(pen_dotted)
+                    item.setZValue(2)
+                    self.addItem(item)
+                    # 当たり判定用メタデータを記録
+                    if op_id:
+                        self.track_allocation_segments.append({
+                            "x1": min(p_prev[0], p_next[0]), "x2": max(p_prev[0], p_next[0]),
+                            "y1": min(y1, y2), "y2": max(y1, y2),
+                            "is_dotted": True,
+                            "station_id": st_id_next,
+                            "operation_id": op_id,
+                            "diagram_id": self.diagram_id,
+                            "origin_track": track_prev,
+                            "destination_track": track_next,
+                            "start_source": prev_train_source,
+                            "end_source": next_train_source,
+                        })
         else:
             # 入換あり
             # 区間ごとに判定:
@@ -2400,25 +2543,27 @@ class DiagramScene(QGraphicsScene):
 
                 if stg_a.get("is_shunt_orig") and stg_b.get("is_shunt_dest") and stg_a["time_sec"] == stg_b["time_sec"]:
                     # 入換自体の移動元〜移動先: 時刻同一での垂直/点線移動
-                    path = QPainterPath()
-                    path.moveTo(pt_a[0], pt_a[1])
-                    path.lineTo(pt_b[0], pt_b[1])
-                    item = QGraphicsPathItem(path)
-                    item.setPen(pen_dotted)
-                    item.setZValue(2)
-                    self.addItem(item)
-                    # 当たり判定用メタデータを記録
-                    if op_id:
-                        seg_sid = stg_a.get("station_id") or st_id_next
-                        self.shunting_segments.append({
-                            "x": pt_a[0],
-                            "y1": pt_a[1], "y2": pt_b[1],
-                            "station_id": seg_sid,
-                            "operation_id": op_id,
-                            "diagram_id": self.diagram_id,
-                            "origin_track": stg_a.get("track_id"),
-                            "destination_track": stg_b.get("track_id"),
-                        })
+                    seg_sid = stg_a.get("station_id") or st_id_next
+                    pair_list = self._get_track_pair_y_list(seg_sid, stg_a.get("track_id"), stg_b.get("track_id"), self.stations_data) or [(pt_a[1], pt_b[1])]
+                    for y1, y2 in pair_list:
+                        path = QPainterPath()
+                        path.moveTo(pt_a[0], y1)
+                        path.lineTo(pt_b[0], y2)
+                        item = QGraphicsPathItem(path)
+                        item.setPen(pen_dotted)
+                        item.setZValue(2)
+                        self.addItem(item)
+                        # 当たり判定用メタデータを記録
+                        if op_id:
+                            self.shunting_segments.append({
+                                "x": pt_a[0],
+                                "y1": y1, "y2": y2,
+                                "station_id": seg_sid,
+                                "operation_id": op_id,
+                                "diagram_id": self.diagram_id,
+                                "origin_track": stg_a.get("track_id"),
+                                "destination_track": stg_b.get("track_id"),
+                            })
                 else:
                     # 時間間隔を伴う移動 (終着〜入換、入換間、入換〜始発)
                     match = (
@@ -2427,51 +2572,58 @@ class DiagramScene(QGraphicsScene):
                         stg_a["track_id"] is not None
                     )
                     if match:
-                        path = QPainterPath()
-                        path.moveTo(pt_a[0], pt_a[1])
-                        path.lineTo(pt_b[0], pt_a[1])
-                        item = QGraphicsPathItem(path)
-                        item.setPen(pen_solid)
-                        item.setZValue(2)
-                        self.addItem(item)
-                        # 当たり判定用メタデータを記録
-                        if op_id:
-                            seg_sid = stg_a.get("station_id") or st_id_next
-                            self.track_allocation_segments.append({
-                                "x1": min(pt_a[0], pt_b[0]), "x2": max(pt_a[0], pt_b[0]),
-                                "y1": pt_a[1], "y2": pt_a[1],
-                                "is_dotted": False,
-                                "station_id": seg_sid,
-                                "operation_id": op_id,
-                                "diagram_id": self.diagram_id,
-                                "origin_track": stg_a.get("track_id"),
-                                "destination_track": stg_b.get("track_id"),
-                                "start_source": stg_a.get("source"),
-                                "end_source": stg_b.get("source"),
-                            })
+                        seg_sid = stg_a.get("station_id") or st_id_next
+                        y_list = self._get_track_y_list(seg_sid, stg_a.get("track_id"), self.stations_data) or [pt_a[1]]
+                        for y in y_list:
+                            path = QPainterPath()
+                            path.moveTo(pt_a[0], y)
+                            path.lineTo(pt_b[0], y)
+                            item = QGraphicsPathItem(path)
+                            item.setPen(pen_solid)
+                            item.setZValue(2)
+                            self.addItem(item)
+                            # 当たり判定用メタデータを記録
+                            if op_id:
+                                self.track_allocation_segments.append({
+                                    "x1": min(pt_a[0], pt_b[0]), "x2": max(pt_a[0], pt_b[0]),
+                                    "y1": y, "y2": y,
+                                    "is_dotted": False,
+                                    "station_id": seg_sid,
+                                    "operation_id": op_id,
+                                    "diagram_id": self.diagram_id,
+                                    "origin_track": stg_a.get("track_id"),
+                                    "destination_track": stg_b.get("track_id"),
+                                    "start_source": stg_a.get("source"),
+                                    "end_source": stg_b.get("source"),
+                                })
                     else:
-                        path = QPainterPath()
-                        path.moveTo(pt_a[0], pt_a[1])
-                        path.lineTo(pt_b[0], pt_b[1])
-                        item = QGraphicsPathItem(path)
-                        item.setPen(pen_dotted)
-                        item.setZValue(2)
-                        self.addItem(item)
-                        # 当たり判定用メタデータを記録
-                        if op_id:
-                            seg_sid = stg_b.get("station_id") or st_id_next
-                            self.track_allocation_segments.append({
-                                "x1": min(pt_a[0], pt_b[0]), "x2": max(pt_a[0], pt_b[0]),
-                                "y1": min(pt_a[1], pt_b[1]), "y2": max(pt_a[1], pt_b[1]),
-                                "is_dotted": True,
-                                "station_id": seg_sid,
-                                "operation_id": op_id,
-                                "diagram_id": self.diagram_id,
-                                "origin_track": stg_a.get("track_id"),
-                                "destination_track": stg_b.get("track_id"),
-                                "start_source": stg_a.get("source"),
-                                "end_source": stg_b.get("source"),
-                            })
+                        seg_sid = stg_b.get("station_id") or st_id_next
+                        if stg_a["station_id"] == stg_b["station_id"] and stg_a.get("track_id") is not None and stg_b.get("track_id") is not None:
+                            pair_list = self._get_track_pair_y_list(stg_a["station_id"], stg_a.get("track_id"), stg_b.get("track_id"), self.stations_data) or [(pt_a[1], pt_b[1])]
+                        else:
+                            pair_list = [(pt_a[1], pt_b[1])]
+                        for y1, y2 in pair_list:
+                            path = QPainterPath()
+                            path.moveTo(pt_a[0], y1)
+                            path.lineTo(pt_b[0], y2)
+                            item = QGraphicsPathItem(path)
+                            item.setPen(pen_dotted)
+                            item.setZValue(2)
+                            self.addItem(item)
+                            # 当たり判定用メタデータを記録
+                            if op_id:
+                                self.track_allocation_segments.append({
+                                    "x1": min(pt_a[0], pt_b[0]), "x2": max(pt_a[0], pt_b[0]),
+                                    "y1": min(y1, y2), "y2": max(y1, y2),
+                                    "is_dotted": True,
+                                    "station_id": seg_sid,
+                                    "operation_id": op_id,
+                                    "diagram_id": self.diagram_id,
+                                    "origin_track": stg_a.get("track_id"),
+                                    "destination_track": stg_b.get("track_id"),
+                                    "start_source": stg_a.get("source"),
+                                    "end_source": stg_b.get("source"),
+                                })
                 i += 1
 
 
