@@ -1,6 +1,7 @@
 import copy
+import html
 from PySide6.QtWidgets import (
-    QGraphicsScene, QGraphicsRectItem, QGraphicsSimpleTextItem, QGraphicsTextItem, QGraphicsLineItem, QMenu, QDialog, QMessageBox
+    QGraphicsScene, QGraphicsRectItem, QGraphicsSimpleTextItem, QGraphicsTextItem, QGraphicsLineItem, QGraphicsDropShadowEffect, QMenu, QDialog, QMessageBox
 )
 from PySide6.QtGui import QColor, QFont, QPen, QBrush
 from PySide6.QtCore import Qt, QRectF
@@ -67,6 +68,7 @@ class TrainTimelineItem(TimelineRectItem):
         self.route_id = route_id
         self.direction_key = direction_key
         self.train_id = train_id
+        self.train_number = train_number
         self.bg_color = bg_color
         self.first_dep_m = first_dep_m
         self.last_arr_m = last_arr_m
@@ -79,9 +81,10 @@ class TrainTimelineItem(TimelineRectItem):
         # 列車番号 (白文字・左寄せ)
         font_tn = QFont()
         font_tn.setPixelSize(12)
-        self.tn_text = QGraphicsSimpleTextItem(train_number, self)
+        self.tn_text = QGraphicsTextItem(train_number, self)
         self.tn_text.setFont(font_tn)
-        self.tn_text.setBrush(QBrush(QColor("#ffffff")))
+        self.tn_text.setDefaultTextColor(QColor("#ffffff"))
+        self.tn_text.document().setDocumentMargin(0)
         tn_rect = self.tn_text.boundingRect()
         tn_y = y + (h - tn_rect.height()) / 2.0
         self.tn_text.setPos(x + 2, tn_y)
@@ -281,7 +284,7 @@ class TemporaryStablingItem(TimelineRectItem):
         if dialog.exec() == QDialog.Accepted:
             old_event_data = copy.deepcopy(self.event_data)
             new_data = dialog.get_data()
-            
+
             events = self.operation.get("temporary_stabling_events", [])
             event_idx = events.index(self.event_data) if self.event_data in events else -1
 
@@ -532,7 +535,7 @@ class TimelineDragController:
     def handle_mouse_move(self, event):
         if not self.mouse_press_pos:
             return
-        
+
         pos = event.scenePos()
         dy = pos.y() - self.mouse_press_pos.y()
         dx = pos.x() - self.mouse_press_pos.x()
@@ -604,6 +607,8 @@ class TimelineScene(QGraphicsScene):
         self.row_items = {}  # op_id -> list of QGraphicsItem
         self.selected_items = []  # list of TimelineRectItem
         self.drag_controller = TimelineDragController(self)
+        self.current_highlight_item = None
+        self.current_highlight_query = ""
 
     @property
     def timeline_width(self) -> float:
@@ -1086,6 +1091,7 @@ class TimelineScene(QGraphicsScene):
         self.operation_group_id = operation_group_id
         self.clear()
         self.row_items.clear()
+        self.current_highlight_item = None
 
         if not self.project or not self.diagram_id or not self.operation_group_id:
             self.setSceneRect(0, 0, self.timeline_width, 0)
@@ -1457,7 +1463,7 @@ class TimelineScene(QGraphicsScene):
             if start_st_initial:
                 st_text = QGraphicsSimpleTextItem(start_st_initial)
                 st_text.setFont(font_st)
-                
+
                 # 直前列車の終着駅と一致しない場合赤文字
                 is_mismatch = (prev_last_station_id is not None and train["first_station_id"] != prev_last_station_id)
                 if is_mismatch:
@@ -1475,6 +1481,63 @@ class TimelineScene(QGraphicsScene):
             prev_last_station_id = train["last_station_id"]
 
         return elements, items, total_distance
+
+    def clear_highlight(self):
+        """現在ハイライトされている列車アイテムのハイライトを解除する"""
+        if self.current_highlight_item is not None:
+            item = self.current_highlight_item
+            try:
+                item.setPen(QPen(Qt.NoPen))
+                item.setZValue(1)
+                if hasattr(item, "tn_text") and item.tn_text:
+                    item.tn_text.setPlainText(item.train_number)
+                    item.tn_text.setDefaultTextColor(QColor("#ffffff"))
+            except RuntimeError:
+                pass
+            self.current_highlight_item = None
+            self.current_highlight_query = ""
+
+    def highlight_train(self, op_id: str, route_id: str, direction_key: str, train_id: str, query: str):
+        """指定された列車アイテムをハイライト表示し、そのアイテムを返す"""
+        self.clear_highlight()
+        target_item = None
+        for item in self.row_items.get(op_id, []):
+            if (isinstance(item, TrainTimelineItem)
+                    and item.route_id == route_id
+                    and item.direction_key == direction_key
+                    and item.train_id == train_id):
+                target_item = item
+                break
+
+        if not target_item:
+            return None
+
+        self.current_highlight_item = target_item
+        self.current_highlight_query = query
+
+        # 太さ4pxの黄色の輪郭線を適用
+        outline_pen = QPen(QColor("#ffee00"), 4)
+        outline_pen.setJoinStyle(Qt.MiterJoin)
+        target_item.setPen(outline_pen)
+        target_item.setZValue(10)
+
+        # 列車番号テキストの一致部分を黄色背景でハイライト
+        num = target_item.train_number or ""
+        if query and query in num:
+            escaped_num = html.escape(num)
+            escaped_query = html.escape(query)
+            highlighted_html = escaped_num.replace(
+                escaped_query,
+                f"<span style='background-color: #ffee00; color: #000000;'>{escaped_query}</span>"
+            )
+            target_item.tn_text.setHtml(
+                f"<span style='color: #ffffff; font-size: 12px;'>{highlighted_html}</span>"
+            )
+        else:
+            target_item.tn_text.setPlainText(num)
+            target_item.tn_text.setDefaultTextColor(QColor("#ffffff"))
+
+        return target_item
 
 
 
