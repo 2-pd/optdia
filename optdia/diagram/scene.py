@@ -2044,6 +2044,7 @@ class DiagramScene(QGraphicsScene):
                             "diagram_id": self.diagram_id,
                             "origin_track": orig_trk,
                             "destination_track": dest_trk,
+                            "note": sh.get("note", ""),
                         })
 
         # 5. 始発・終着運用番号ラベルの描画
@@ -2498,6 +2499,7 @@ class DiagramScene(QGraphicsScene):
                     "point": pt_orig,
                     "is_shunt_orig": True,
                     "dest_track_id": dest_trk,
+                    "note": sh.get("note", ""),
                     "source": {
                         "type": "shunting_origin",
                         "diagram_id": self.diagram_id,
@@ -2563,6 +2565,7 @@ class DiagramScene(QGraphicsScene):
                                 "diagram_id": self.diagram_id,
                                 "origin_track": stg_a.get("track_id"),
                                 "destination_track": stg_b.get("track_id"),
+                                "note": stg_a.get("note", ""),
                             })
                 else:
                     # 時間間隔を伴う移動 (終着〜入換、入換間、入換〜始発)

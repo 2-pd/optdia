@@ -2417,20 +2417,33 @@ class SetTrackAllocationDialog(QDialog):
             train_key = "inbound_trains" if direction == "inbound" else "outbound_trains"
             m_train = route.get(train_key, {}).get(train_id)
             if m_train:
-                for i, s in enumerate(m_train.get("stops", [])):
+                stops_list = m_train.get("stops", [])
+                for i, s in enumerate(stops_list):
                     if s.get("stop_idx") == stop_idx or (s.get("stop_idx") is None and i == stop_idx):
-                        old_stop = copy.deepcopy(s)
-                        s["track_id"] = new_track_id
-                        new_stop = copy.deepcopy(s)
-                        if self.history_manager:
-                            events_to_push.append(ChangeTrainStopEvent(
-                                route_id=route_id,
-                                direction=direction,
-                                train_id=train_id,
-                                stop_idx=s.get("stop_idx", i),
-                                old_stop=old_stop,
-                                new_stop=new_stop,
-                            ))
+                        target_indices = [i]
+                        if i - 1 >= 0:
+                            prev_sid = self.project.station_entry_to_station_id.get(stops_list[i - 1].get("station_entry_id"))
+                            if prev_sid == self.station_id:
+                                target_indices.append(i - 1)
+                        if i + 1 < len(stops_list):
+                            next_sid = self.project.station_entry_to_station_id.get(stops_list[i + 1].get("station_entry_id"))
+                            if next_sid == self.station_id:
+                                target_indices.append(i + 1)
+
+                        for t_idx in sorted(target_indices):
+                            ts = stops_list[t_idx]
+                            old_stop = copy.deepcopy(ts)
+                            ts["track_id"] = new_track_id
+                            new_stop = copy.deepcopy(ts)
+                            if self.history_manager:
+                                events_to_push.append(ChangeTrainStopEvent(
+                                    route_id=route_id,
+                                    direction=direction,
+                                    train_id=train_id,
+                                    stop_idx=ts.get("stop_idx", t_idx),
+                                    old_stop=old_stop,
+                                    new_stop=new_stop,
+                                ))
                         break
 
             if self.history_manager and events_to_push:

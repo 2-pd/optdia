@@ -1,5 +1,5 @@
 import copy
-from PySide6.QtWidgets import QGraphicsView, QMenu, QMessageBox, QGraphicsPathItem
+from PySide6.QtWidgets import QGraphicsView, QMenu, QMessageBox, QGraphicsPathItem, QToolTip
 from PySide6.QtCore import Qt, QRectF
 from PySide6.QtGui import QPainter, QWheelEvent
 from .scene import DiagramScene, DiagramHeaderScene, DiagramStationScene
@@ -48,6 +48,7 @@ class DiagramView(QGraphicsView):
         self.setAlignment(Qt.AlignLeft | Qt.AlignTop)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.setMouseTracking(True)
 
     def update_diagram(self, project, selected_target: str, route_id: str, diagram_id: str,
             filter_train_type_id: str = None,
@@ -85,6 +86,78 @@ class DiagramView(QGraphicsView):
         else:
             # Shiftが押されていないときは通常の上下スクロール
             super().wheelEvent(event)
+
+    def mouseMoveEvent(self, event):
+        super().mouseMoveEvent(event)
+        if not self.scene or not self.scene.project:
+            QToolTip.hideText()
+            return
+
+        scene_pos = self.mapToScene(event.pos())
+        project = self.scene.project
+        diagram_id = self.scene.diagram_id
+
+        # 1. 構内入換にホバーしているか判定
+        shunting_segs = self.scene.get_shunting_segments_at(scene_pos.x(), scene_pos.y(), tolerance=5.0)
+        if shunting_segs:
+            seg = shunting_segs[0]
+            st_obj = project.stations.get(seg.get("station_id"), {})
+            tracks = st_obj.get("tracks", {}) if isinstance(st_obj, dict) else {}
+            orig_id = seg.get("origin_track", "")
+            dest_id = seg.get("destination_track", "")
+            orig_name = tracks.get(orig_id, {}).get("track_name", orig_id) if isinstance(tracks, dict) else orig_id
+            dest_name = tracks.get(dest_id, {}).get("track_name", dest_id) if isinstance(tracks, dict) else dest_id
+            op_id = seg.get("operation_id")
+            diag_id = seg.get("diagram_id") or diagram_id
+            op_info = project.diagrams.get(diag_id, {}).get("operations", {}).get(op_id, {}) if diag_id and op_id else {}
+            op_num = op_info.get("operation_number", op_id or "")
+            note = seg.get("note", "")
+            tooltip_text = f"{orig_name}→{dest_name}\n{op_num}\n{note}"
+            QToolTip.showText(event.globalPos(), tooltip_text, self)
+            return
+
+        # 2. 列車のパスにホバーしているか判定
+        rect = QRectF(scene_pos.x() - 4.0, scene_pos.y() - 4.0, 8.0, 8.0)
+        items = [i for i in self.scene.items(rect) if isinstance(i, QGraphicsPathItem)]
+        if items:
+            train_data = self._find_train_by_path_items(items)
+            if train_data:
+                route_id = train_data.get("route_id")
+                direction = train_data.get("direction")
+                train_id = train_data.get("train_id")
+                route = project.routes.get(route_id, {})
+                train_key = "inbound_trains" if direction == "inbound" else "outbound_trains"
+                m_train = route.get(train_key, {}).get(train_id, {})
+                d_train = route.get("trains_by_diagram", {}).get(diagram_id, {}).get(train_key, {}).get(train_id, {})
+
+                train_number = m_train.get("train_number", "")
+                tt_id = m_train.get("train_type_id")
+                tt_short = project.train_types.get(tt_id, {}).get("train_type_short_name", "") if tt_id else ""
+                named_num = m_train.get("named_train_number")
+                named_str = f" {named_num}号" if named_num is not None else ""
+
+                op_nums = []
+                op_car_counts = []
+                operations = project.diagrams.get(diagram_id, {}).get("operations", {}) if diagram_id else {}
+                for op_entry in d_train.get("operations", []):
+                    op_id = op_entry.get("operation_id") if isinstance(op_entry, dict) else op_entry
+                    if not op_id:
+                        continue
+                    op_info = operations.get(op_id, {})
+                    op_nums.append(str(op_info.get("operation_number", op_id)))
+                    op_car_counts.append(op_info.get("car_count", 0) or 0)
+
+                op_nums_str = "+".join(op_nums)
+                car_count = d_train.get("car_count")
+                if car_count is None:
+                    car_count = sum(op_car_counts)
+                note = d_train.get("note") or m_train.get("note") or ""
+
+                tooltip_text = f"{train_number} ({tt_short}{named_str})\n{op_nums_str} {car_count}両\n{note}"
+                QToolTip.showText(event.globalPos(), tooltip_text, self)
+                return
+
+        QToolTip.hideText()
 
     def mouseDoubleClickEvent(self, event):
         super().mouseDoubleClickEvent(event)
