@@ -3,6 +3,7 @@
 
 import sys
 import os
+import html
 import subprocess
 import webbrowser
 from PySide6.QtCore import Qt, QFile, QTextStream, QSize, QTimer, QPoint, QModelIndex
@@ -20,7 +21,7 @@ from version import APP_NAME, __version__, MANUAL_URL
 from core.project import OptDiaProject, load_project, SchemaVersionError
 from core.history_manager import HistoryManager
 from core.settings import AppSettings
-from common.widgets import HoverPopupLabel, HoverPopupWindow
+from common.widgets import FadeToolButton, HoverPopupLabel, HoverPopupWindow
 from dialogs.route import AddRouteDialog, SelectSegmentDialog, SplitSegmentDialog, RouteEditorDialog
 from dialogs.diagram import AddDiagramDialog, DiagramEditorDialog
 from dialogs.line_station import LineStationEditorDialog
@@ -69,7 +70,7 @@ class MainWindow(QMainWindow):
         # セントラルウィジェットの設定
         central_widget = QWidget()
         self.setCentralWidget(central_widget)
-        
+
         # メインとなる水平レイアウト
         main_layout = QHBoxLayout(central_widget)
         main_layout.setContentsMargins(0, 0, 0, 0)
@@ -79,7 +80,7 @@ class MainWindow(QMainWindow):
         sidebar = QWidget()
         sidebar.setObjectName("sidebar")
         sidebar.setFixedWidth(240)
-        
+
         sidebar_layout = QVBoxLayout(sidebar)
         sidebar_layout.setContentsMargins(0, 0, 0, 0)
         sidebar_layout.setSpacing(0)
@@ -91,6 +92,8 @@ class MainWindow(QMainWindow):
         self.btn_lines.setIconSize(QSize(30, 30))
         self.btn_lines.clicked.connect(self._on_edit_lines_stations)
         self.btn_lines.setProperty("class", "sidebar_button")
+        self.btn_lines.setCursor(Qt.PointingHandCursor)
+        self.btn_lines.setToolTip("路線情報と駅情報の編集")
         sidebar_layout.addWidget(self.btn_lines)
 
         # 2つ目のボタン: 種別情報
@@ -100,6 +103,8 @@ class MainWindow(QMainWindow):
         self.btn_types.setIconSize(QSize(30, 30))
         self.btn_types.clicked.connect(self._on_edit_train_types)
         self.btn_types.setProperty("class", "sidebar_button")
+        self.btn_types.setCursor(Qt.PointingHandCursor)
+        self.btn_types.setToolTip("列車種別情報の編集")
         sidebar_layout.addWidget(self.btn_types)
 
         # 運行系統セクション
@@ -113,7 +118,11 @@ class MainWindow(QMainWindow):
         route_header_layout.addWidget(lbl_route)
         self.btn_edit_routes = QPushButton("編集")
         self.btn_edit_routes.setFixedWidth(60)
-        self.btn_edit_routes.setProperty("class", "text_button")
+        self.btn_edit_routes.setIcon(QIcon(':/assets/edit.png'))
+        self.btn_edit_routes.setIconSize(QSize(20, 20))
+        self.btn_edit_routes.setProperty("class", "borderless_button")
+        self.btn_edit_routes.setCursor(Qt.PointingHandCursor)
+        self.btn_edit_routes.setToolTip("運行系統の編集")
         self.btn_edit_routes.clicked.connect(self._on_edit_routes)
         route_header_layout.addWidget(self.btn_edit_routes)
         route_layout.addLayout(route_header_layout)
@@ -142,7 +151,11 @@ class MainWindow(QMainWindow):
         diagram_header_layout.addWidget(lbl_diagram)
         self.btn_edit_diagrams = QPushButton("編集")
         self.btn_edit_diagrams.setFixedWidth(60)
-        self.btn_edit_diagrams.setProperty("class", "text_button")
+        self.btn_edit_diagrams.setIcon(QIcon(':/assets/edit.png'))
+        self.btn_edit_diagrams.setIconSize(QSize(20, 20))
+        self.btn_edit_diagrams.setProperty("class", "borderless_button")
+        self.btn_edit_diagrams.setCursor(Qt.PointingHandCursor)
+        self.btn_edit_diagrams.setToolTip("ダイヤの編集")
         self.btn_edit_diagrams.clicked.connect(self._on_edit_diagrams)
         diagram_header_layout.addWidget(self.btn_edit_diagrams)
         diagram_layout.addLayout(diagram_header_layout)
@@ -162,7 +175,7 @@ class MainWindow(QMainWindow):
 
         # レイアウトにサイドバーを追加
         main_layout.addWidget(sidebar)
-        
+
         # 右側のコンテンツ表示エリア (スタックドウィジェット)
         self.right_stack = QStackedWidget()
 
@@ -193,10 +206,10 @@ class MainWindow(QMainWindow):
         self.timetable_view = TimetableView()
         self.timetable_view.setModel(self.timetable_model)
         self.timetable_view.selectionModel().currentChanged.connect(self._on_timetable_cell_current_changed)
-        
+
         v_header = TimetableVerticalHeader(self.timetable_view)
         self.timetable_view.setVerticalHeader(v_header)
-        
+
         # ボタン用デリゲートの適用
         self.timetable_delegate = TimetableDelegate(self.timetable_view)
         self.timetable_view.setItemDelegate(self.timetable_delegate)
@@ -223,21 +236,19 @@ class MainWindow(QMainWindow):
         redo_pixmap = undo_pixmap.transformed(flip_h_transform)
         redo_icon = QIcon(redo_pixmap) # やり直しボタン用のアイコン
 
-        self.btn_undo = QPushButton()
+        self.btn_undo = FadeToolButton()
         self.btn_undo.setIcon(undo_icon)
         self.btn_undo.setFixedWidth(30)
         self.btn_undo.setFixedHeight(30)
-        self.btn_undo.setProperty("class", "borderless_button")
         self.btn_undo.clicked.connect(self._on_undo)
         self.btn_undo.setToolTip("元に戻す")
         timetable_search_layout.addWidget(self.btn_undo)
         self.btn_undo.setEnabled(False)
 
-        self.btn_redo = QPushButton()
+        self.btn_redo = FadeToolButton()
         self.btn_redo.setIcon(redo_icon)
         self.btn_redo.setFixedWidth(30)
         self.btn_redo.setFixedHeight(30)
-        self.btn_redo.setProperty("class", "borderless_button")
         self.btn_redo.clicked.connect(self._on_redo)
         self.btn_redo.setToolTip("やり直し")
         timetable_search_layout.addWidget(self.btn_redo)
@@ -250,6 +261,7 @@ class MainWindow(QMainWindow):
         self.train_search_edit.setPlaceholderText("列車番号を検索")
         self.train_search_edit.setFixedWidth(160)
         self.train_search_edit.setFixedHeight(30)
+        self.train_search_edit.setClearButtonEnabled(True)
         self.train_search_edit.textChanged.connect(self._on_train_search_text_changed)
         timetable_search_layout.addWidget(self.train_search_edit)
 
@@ -266,18 +278,18 @@ class MainWindow(QMainWindow):
         right_icon = QIcon(right_pixmap) # 右移動ボタン用のアイコン
 
         # 右移動ボタン
-        self.btn_search_prev = QPushButton()
+        self.btn_search_prev = FadeToolButton(disabled_opacity=0, active_tooltip="前の検索結果")
         self.btn_search_prev.setIcon(right_icon)
-        self.btn_search_prev.setFixedWidth(30)
+        self.btn_search_prev.setFixedWidth(25)
         self.btn_search_prev.setFixedHeight(30)
         self.btn_search_prev.setProperty("class", "borderless_button")
         self.btn_search_prev.clicked.connect(self._on_search_prev_clicked)
         timetable_search_layout.addWidget(self.btn_search_prev)
 
         # 左移動ボタン
-        self.btn_search_next = QPushButton()
+        self.btn_search_next = FadeToolButton(disabled_opacity=0, active_tooltip="次の検索結果")
         self.btn_search_next.setIcon(left_icon)
-        self.btn_search_next.setFixedWidth(30)
+        self.btn_search_next.setFixedWidth(25)
         self.btn_search_next.setFixedHeight(30)
         self.btn_search_next.setProperty("class", "borderless_button")
         self.btn_search_next.clicked.connect(self._on_search_next_clicked)
@@ -301,8 +313,8 @@ class MainWindow(QMainWindow):
         self.op_control_bar.setFixedHeight(40)
         self.op_control_bar.setProperty("class", "header_bar")
         op_control_layout = QHBoxLayout(self.op_control_bar)
-        op_control_layout.setContentsMargins(10, 0, 10, 0)
-        op_control_layout.setSpacing(10)
+        op_control_layout.setContentsMargins(5, 0, 5, 0)
+        op_control_layout.setSpacing(0)
 
         self.op_group_combo = QComboBox()
         self.op_group_combo.setFixedWidth(280)
@@ -312,31 +324,79 @@ class MainWindow(QMainWindow):
 
         self.btn_edit_operations = QPushButton("編集")
         self.btn_edit_operations.setFixedWidth(60)
-        self.btn_edit_operations.setProperty("class", "text_button")
+        self.btn_edit_operations.setIcon(QIcon(':/assets/edit.png'))
+        self.btn_edit_operations.setIconSize(QSize(20, 20))
+        self.btn_edit_operations.setProperty("class", "borderless_button")
+        self.btn_edit_operations.setCursor(Qt.PointingHandCursor)
+        self.btn_edit_operations.setToolTip("運用グループの編集")
         self.btn_edit_operations.clicked.connect(self._on_edit_operations_clicked)
         op_control_layout.addWidget(self.btn_edit_operations)
-        
+
+        self.btn_op_undo = FadeToolButton()
+        self.btn_op_undo.setIcon(undo_icon)
+        self.btn_op_undo.setFixedWidth(30)
+        self.btn_op_undo.setFixedHeight(30)
+        self.btn_op_undo.clicked.connect(self._on_undo)
+        self.btn_op_undo.setToolTip("元に戻す")
+        self.btn_op_undo.setEnabled(False)
+        op_control_layout.addWidget(self.btn_op_undo)
+
+        self.btn_op_redo = FadeToolButton()
+        self.btn_op_redo.setIcon(redo_icon)
+        self.btn_op_redo.setFixedWidth(30)
+        self.btn_op_redo.setFixedHeight(30)
+        self.btn_op_redo.clicked.connect(self._on_redo)
+        self.btn_op_redo.setToolTip("やり直し")
+        self.btn_op_redo.setEnabled(False)
+        op_control_layout.addWidget(self.btn_op_redo)
+
         op_control_layout.addStretch(1)
 
-        # 運用表示エリアの表示幅コンボボックス (狭め: 1px/分, 標準: 2px/分, やや広め: 3px/分, 広め: 4px/分)
-        lbl_op_width = QLabel("表示幅:")
-        op_control_layout.addWidget(lbl_op_width)
+        # 「表示設定」ラベルとホバーポップアップウィジェット
+        self.lbl_op_display_settings = HoverPopupLabel('<img src=":/assets/customize.png" style="width: 20; vertical-align: middle;"> <span style="font-size: 12px;">表示設定</span>')
+        op_control_layout.addWidget(self.lbl_op_display_settings)
+        self._init_op_display_settings_popup()
 
-        self.timeline_width_combo = QComboBox()
-        self.timeline_width_combo.setFixedWidth(80)
-        self.timeline_width_combo.addItem("狭め", "narrow")
-        self.timeline_width_combo.addItem("標準", "standard")
-        self.timeline_width_combo.addItem("やや広め", "slightly_wide")
-        self.timeline_width_combo.addItem("広め", "wide")
-        
-        saved_timeline_width = self.app_settings.load_timeline_width_scale()
-        idx_tw = self.timeline_width_combo.findData(saved_timeline_width)
-        if idx_tw >= 0:
-            self.timeline_width_combo.setCurrentIndex(idx_tw)
-        else:
-            self.timeline_width_combo.setCurrentIndex(1) # 標準
-        self.timeline_width_combo.currentIndexChanged.connect(self._on_timeline_width_changed)
-        op_control_layout.addWidget(self.timeline_width_combo)
+        op_control_layout.addSpacing(10)
+
+        # 運用表示エリア用の検索ボックス
+        self.op_search_edit = QLineEdit()
+        self.op_search_edit.setPlaceholderText("運番・列番を検索")
+        self.op_search_edit.setFixedWidth(160)
+        self.op_search_edit.setFixedHeight(30)
+        self.op_search_edit.setClearButtonEnabled(True)
+        self.op_search_edit.textChanged.connect(self._on_op_search_text_changed)
+        op_control_layout.addWidget(self.op_search_edit)
+
+        # 検索にヒットした件数を表示するラベル
+        self.op_search_label = QLabel()
+        self.op_search_label.setFixedWidth(50)
+        self.op_search_label.setProperty("class", "search_label")
+        op_control_layout.addWidget(self.op_search_label)
+
+        # 右移動ボタン (左右反転アイコン)
+        self.btn_op_search_prev = FadeToolButton(disabled_opacity=0, active_tooltip="前の検索結果")
+        self.btn_op_search_prev.setIcon(right_icon)
+        self.btn_op_search_prev.setFixedWidth(25)
+        self.btn_op_search_prev.setFixedHeight(30)
+        self.btn_op_search_prev.setProperty("class", "borderless_button")
+        self.btn_op_search_prev.clicked.connect(self._on_op_search_prev_clicked)
+        self.btn_op_search_prev.setEnabled(False)
+        op_control_layout.addWidget(self.btn_op_search_prev)
+
+        # 左移動ボタン
+        self.btn_op_search_next = FadeToolButton(disabled_opacity=0, active_tooltip="次の検索結果")
+        self.btn_op_search_next.setIcon(left_icon)
+        self.btn_op_search_next.setFixedWidth(25)
+        self.btn_op_search_next.setFixedHeight(30)
+        self.btn_op_search_next.setProperty("class", "borderless_button")
+        self.btn_op_search_next.clicked.connect(self._on_op_search_next_clicked)
+        self.btn_op_search_next.setEnabled(False)
+        op_control_layout.addWidget(self.btn_op_search_next)
+
+        self.current_op_highlight = None
+        self.current_op_highlight_query = ""
+        self.op_list_labels = {}
 
         op_area_layout.addWidget(self.op_control_bar)
 
@@ -424,18 +484,38 @@ class MainWindow(QMainWindow):
         self.diagram_header_widget.setFixedHeight(40)
         self.diagram_header_widget.setProperty("class", "header_bar")
         diagram_header_layout = QHBoxLayout(self.diagram_header_widget)
-        diagram_header_layout.setContentsMargins(10, 0, 10, 0)
-        diagram_header_layout.setSpacing(10)
+        diagram_header_layout.setContentsMargins(5, 0, 5, 0)
+        diagram_header_layout.setSpacing(0)
 
         self.diagram_line_combo = QComboBox()
         self.diagram_line_combo.setFixedWidth(280)
         self.diagram_line_combo.currentIndexChanged.connect(self._on_diagram_line_combo_changed)
         diagram_header_layout.addWidget(self.diagram_line_combo)
 
+        diagram_header_layout.addSpacing(10)
+
         # 「フィルタ」ラベルとホバーポップアップウィジェット
         self.lbl_diagram_filter = HoverPopupLabel('<img src=":/assets/filter.png" style="width: 20; vertical-align: middle;"> <span style="font-size: 12px;">フィルタ</span>')
         diagram_header_layout.addWidget(self.lbl_diagram_filter)
         self._init_diagram_filter_popup()
+
+        self.btn_diag_undo = FadeToolButton()
+        self.btn_diag_undo.setIcon(undo_icon)
+        self.btn_diag_undo.setFixedWidth(30)
+        self.btn_diag_undo.setFixedHeight(30)
+        self.btn_diag_undo.clicked.connect(self._on_undo)
+        self.btn_diag_undo.setToolTip("元に戻す")
+        self.btn_diag_undo.setEnabled(False)
+        diagram_header_layout.addWidget(self.btn_diag_undo)
+
+        self.btn_diag_redo = FadeToolButton()
+        self.btn_diag_redo.setIcon(redo_icon)
+        self.btn_diag_redo.setFixedWidth(30)
+        self.btn_diag_redo.setFixedHeight(30)
+        self.btn_diag_redo.clicked.connect(self._on_redo)
+        self.btn_diag_redo.setToolTip("やり直し")
+        self.btn_diag_redo.setEnabled(False)
+        diagram_header_layout.addWidget(self.btn_diag_redo)
 
         diagram_header_layout.addStretch(1)
 
@@ -444,11 +524,14 @@ class MainWindow(QMainWindow):
         diagram_header_layout.addWidget(self.lbl_diagram_display_settings)
         self._init_diagram_display_settings_popup()
 
+        diagram_header_layout.addSpacing(10)
+
         # 運行ダイヤグラム用の検索ボックス
         self.diag_search_edit = QLineEdit()
         self.diag_search_edit.setPlaceholderText("列車番号を検索")
         self.diag_search_edit.setFixedWidth(160)
         self.diag_search_edit.setFixedHeight(30)
+        self.diag_search_edit.setClearButtonEnabled(True)
         self.diag_search_edit.textChanged.connect(self._on_diag_search_text_changed)
         diagram_header_layout.addWidget(self.diag_search_edit)
 
@@ -459,18 +542,18 @@ class MainWindow(QMainWindow):
         diagram_header_layout.addWidget(self.diag_search_label)
 
         # 右移動ボタン (左右反転アイコン)
-        self.btn_diag_search_prev = QPushButton()
+        self.btn_diag_search_prev = FadeToolButton(disabled_opacity=0, active_tooltip="前の検索結果")
         self.btn_diag_search_prev.setIcon(right_icon)
-        self.btn_diag_search_prev.setFixedWidth(30)
+        self.btn_diag_search_prev.setFixedWidth(25)
         self.btn_diag_search_prev.setFixedHeight(30)
         self.btn_diag_search_prev.setProperty("class", "borderless_button")
         self.btn_diag_search_prev.clicked.connect(self._on_diag_search_prev_clicked)
         diagram_header_layout.addWidget(self.btn_diag_search_prev)
 
         # 左移動ボタン
-        self.btn_diag_search_next = QPushButton()
+        self.btn_diag_search_next = FadeToolButton(disabled_opacity=0, active_tooltip="次の検索結果")
         self.btn_diag_search_next.setIcon(left_icon)
-        self.btn_diag_search_next.setFixedWidth(30)
+        self.btn_diag_search_next.setFixedWidth(25)
         self.btn_diag_search_next.setFixedHeight(30)
         self.btn_diag_search_next.setProperty("class", "borderless_button")
         self.btn_diag_search_next.clicked.connect(self._on_diag_search_next_clicked)
@@ -519,7 +602,7 @@ class MainWindow(QMainWindow):
         self.timetable_content_stack.addWidget(self.operation_area_widget)
 
         self.timetable_layout.addWidget(self.timetable_content_stack)
-        
+
         self.right_stack.addWidget(self.timetable_page)
 
         # --- コンテンツなしのプレースホルダーページ ---
@@ -529,7 +612,7 @@ class MainWindow(QMainWindow):
         placeholder_label.setAlignment(Qt.AlignCenter)
         placeholder_label.setProperty("class", "placeholder_label")
         placeholder_layout.addWidget(placeholder_label)
-        
+
         self.right_stack.addWidget(self.placeholder_page)
 
         main_layout.addWidget(self.right_stack, stretch=1)
@@ -543,7 +626,7 @@ class MainWindow(QMainWindow):
             self.route_list_widget.setCurrentRow(0)
         if self.diagram_list_widget.count() > 0:
             self.diagram_list_widget.setCurrentRow(0)
-            
+
         self._on_timetable_settings_changed()
 
     def _populate_route_list(self):
@@ -647,13 +730,13 @@ class MainWindow(QMainWindow):
     def _update_window_title(self):
         """ファイル名を含めてウィンドウタイトルを更新する"""
         base_app_title = f"{APP_NAME} v{__version__}"
-        
+
         # railroad_name が設定されていればそれを優先
         if self.project.metadata.get("railroad_name"):
             project_display_name = self.project.metadata["railroad_name"]
         else:
             project_display_name = os.path.basename(self.filepath) if self.filepath else "路線系統名未設定"
-        
+
         status_mark = "*" if self.is_modified else ""
         self.setWindowTitle(f"{project_display_name}{status_mark} - {base_app_title}")
 
@@ -744,10 +827,14 @@ class MainWindow(QMainWindow):
         about_action.triggered.connect(self._on_about)
 
     def _update_undo_redo_actions(self):
-        self.undo_action.setEnabled(self.history_manager.can_undo())
-        self.redo_action.setEnabled(self.history_manager.can_redo())
-        self.btn_undo.setEnabled(self.history_manager.can_undo())
-        self.btn_redo.setEnabled(self.history_manager.can_redo())
+        can_undo = self.history_manager.can_undo()
+        can_redo = self.history_manager.can_redo()
+        self.undo_action.setEnabled(can_undo)
+        self.redo_action.setEnabled(can_redo)
+        for btn in (self.btn_undo, self.btn_op_undo, self.btn_diag_undo):
+            btn.setEnabled(can_undo)
+        for btn in (self.btn_redo, self.btn_op_redo, self.btn_diag_redo):
+            btn.setEnabled(can_redo)
 
     def _on_undo(self):
         if self.history_manager.undo(self.project):
@@ -886,7 +973,7 @@ class MainWindow(QMainWindow):
                     filepath += ".optd"
                 else:
                     filepath += ".optdia"
-            
+
             if self._save_project_to_path(filepath):
                 self.filepath = filepath
                 self.set_modified(False)
@@ -945,7 +1032,7 @@ class MainWindow(QMainWindow):
             self._update_window_title()
             self._populate_route_list()
             self._populate_diagram_list()
-            
+
             # 初期選択の設定
             if self.route_list_widget.count() > 0:
                 self.route_list_widget.setCurrentRow(0)
@@ -1025,7 +1112,7 @@ class MainWindow(QMainWindow):
         dialog = RouteEditorDialog(self, self.project, initial_route_id)
         dialog.exec()
         self._populate_route_list()
-        
+
         # 運行系統が存在し、かつ何も選択されていない場合は最初の運行系統を選択する
         if self.route_list_widget.count() > 0 and not self.route_list_widget.selectedItems():
             self.route_list_widget.setCurrentRow(0)
@@ -1040,7 +1127,7 @@ class MainWindow(QMainWindow):
         dialog = DiagramEditorDialog(self, self.project, initial_diagram_id)
         dialog.exec()
         self._populate_diagram_list()
-        
+
         # ダイヤが存在し、かつ何も選択されていない場合は最初のダイヤを選択する
         if self.diagram_list_widget.count() > 0 and not self.diagram_list_widget.selectedItems():
             self.diagram_list_widget.setCurrentRow(0)
@@ -1079,13 +1166,13 @@ class MainWindow(QMainWindow):
 
         route_item = self.route_list_widget.currentItem()
         diagram_item = self.diagram_list_widget.currentItem()
-        
+
         route_id = route_item.data(Qt.UserRole) if route_item else None
         diagram_id = diagram_item.data(Qt.UserRole) if diagram_item else None
-        
+
         # 方面の切り替え（「ダイヤグラム」「車両運用表」タブ選択時は仮に outbound と扱う）
         direction = "inbound" if tab_index == 1 else "outbound"
-        
+
         self.timetable_model.update_data(route_id, diagram_id, direction)
 
         if tab_index == 2:
@@ -1101,7 +1188,7 @@ class MainWindow(QMainWindow):
         query = query.strip()
         if not query:
             return []
-        
+
         matches = []
         for col in range(self.timetable_model.columnCount()):
             num = str(self.timetable_model.data(self.timetable_model.index(0, col), Qt.DisplayRole) or "").strip()
@@ -1130,7 +1217,7 @@ class MainWindow(QMainWindow):
             self.btn_search_prev.setEnabled(True)
             self.btn_search_next.setEnabled(True)
             current_col = self.timetable_view.currentIndex().column()
-            
+
             if auto_select_first:
                 target_col = matches[0]
                 self._select_train_column(target_col)
@@ -1239,7 +1326,7 @@ class MainWindow(QMainWindow):
         """選択されているダイヤに応じて運用グループのコンボボックス表示内容を更新する"""
         diagram_item = self.diagram_list_widget.currentItem()
         diagram_id = diagram_item.data(Qt.UserRole) if diagram_item else None
-        
+
         diagram = self.project.diagrams.get(diagram_id, {}) if diagram_id else {}
         op_groups_order = diagram.get("operation_groups_order", [])
         op_groups = diagram.get("operation_groups", {})
@@ -1248,7 +1335,7 @@ class MainWindow(QMainWindow):
 
         self.op_group_combo.blockSignals(True)
         self.op_group_combo.clear()
-        
+
         if not op_groups_order:
             self.op_group_combo.setEnabled(False)
         else:
@@ -1257,7 +1344,7 @@ class MainWindow(QMainWindow):
                 og = op_groups.get(og_id, {})
                 og_name = og.get("operation_group_name", "")
                 self.op_group_combo.addItem(og_name, og_id)
-            
+
             # 以前選択していたIDがあれば再選択
             idx = self.op_group_combo.findData(current_og_id)
             if idx >= 0:
@@ -1271,15 +1358,16 @@ class MainWindow(QMainWindow):
 
     def _on_operation_group_changed(self, index: int):
         """運用グループのコンボボックス選択が変化したときにリストを更新する"""
-        self._update_op_list_widget()
+        self._update_op_list_widget(reset_scroll_pos=False)
 
-    def _update_op_list_widget(self):
+    def _update_op_list_widget(self, reset_scroll_pos: bool = True):
         """コンボボックスで選択中の運用グループに属する運用番号をリスト表示する"""
         self.op_list_widget.clear()
-        
+        self.op_list_labels = {}
+
         diagram_item = self.diagram_list_widget.currentItem()
         diagram_id = diagram_item.data(Qt.UserRole) if diagram_item else None
-        
+
         og_id = self.op_group_combo.currentData()
 
         if diagram_id:
@@ -1346,6 +1434,7 @@ class MainWindow(QMainWindow):
                     left_label.setStyleSheet(f"background-color: {main_color};")
                     left_label.setFixedWidth(100)
                     left_label.setCursor(Qt.PointingHandCursor)
+                    self.op_list_labels[op_id] = (left_label, op_num, car_count, item)
 
                     def make_click_handler(d_id, g_id, o_id, o_data):
                         def mouse_press(event):
@@ -1370,6 +1459,12 @@ class MainWindow(QMainWindow):
 
         self.timeline_view.update_timeline(self.project, diagram_id, og_id)
         self._sync_op_list_viewport_margin()
+
+        if reset_scroll_pos:
+            # 4時0分の縦線（4 * 60 * scale_x px）が表示領域の左端になる位置にスクロール
+            scroll_pos = int(4 * 60 * self.timeline_view.scene.scale_x)
+            self.timeline_view.horizontalScrollBar().setValue(scroll_pos)
+            self.timeline_header_view.horizontalScrollBar().setValue(scroll_pos)
 
 
     def _sync_op_list_viewport_margin(self):
@@ -1417,7 +1512,7 @@ class MainWindow(QMainWindow):
         for i in range(self.diagram_list_widget.count()):
             item = self.diagram_list_widget.item(i)
             new_order.append(item.data(Qt.UserRole))
-        
+
         self.project.diagrams_order = new_order
         self.set_modified(True)
         self._on_timetable_settings_changed()
@@ -1429,7 +1524,7 @@ class MainWindow(QMainWindow):
         for i in range(self.route_list_widget.count()):
             item = self.route_list_widget.item(i)
             new_order.append(item.data(Qt.UserRole))
-        
+
         self.project.routes_order = new_order
         self.set_modified(True)
         self._on_timetable_settings_changed()
@@ -1474,7 +1569,7 @@ class MainWindow(QMainWindow):
         """ダイヤグラムの「フィルタ」ポップアップウィジェットを初期化する"""
         self.diagram_filter_popup = HoverPopupWindow(self.lbl_diagram_filter)
         self.diagram_filter_popup.setFixedWidth(240)
-        
+
         frame = QFrame(self.diagram_filter_popup)
         frame.setProperty("class", "popup_frame")
         popup_layout = QVBoxLayout(self.diagram_filter_popup)
@@ -1483,7 +1578,19 @@ class MainWindow(QMainWindow):
 
         frame_layout = QVBoxLayout(frame)
         frame_layout.setContentsMargins(10, 10, 10, 10)
-        frame_layout.setSpacing(6)
+        frame_layout.setSpacing(5)
+
+        # 上下列車表示フィルタコンボボックス
+        self.diagram_direction_combo = QComboBox()
+        self.diagram_direction_combo.setFixedHeight(28)
+        self.diagram_direction_combo.addItem("上下列車を表示", "both")
+        self.diagram_direction_combo.addItem("上り列車のみ表示", "inbound")
+        self.diagram_direction_combo.addItem("下り列車のみ表示", "outbound")
+        self.diagram_direction_combo.setCurrentIndex(0)
+        self.diagram_direction_combo.currentIndexChanged.connect(self._on_diagram_direction_filter_changed)
+        frame_layout.addWidget(self.diagram_direction_combo)
+
+        frame_layout.addSpacing(5)
 
         lbl_target = QLabel("表示フィルタリング対象:")
         lbl_target.setStyleSheet("font-weight: bold;")
@@ -1500,6 +1607,10 @@ class MainWindow(QMainWindow):
         self.radio_filter_all.setChecked(True)
 
         self.filter_button_group.idToggled.connect(self._on_filter_target_radio_toggled)
+
+        self.radio_filter_all.setCursor(Qt.PointingHandCursor)
+        self.radio_filter_type.setCursor(Qt.PointingHandCursor)
+        self.radio_filter_operation.setCursor(Qt.PointingHandCursor)
 
         frame_layout.addWidget(self.radio_filter_all)
         frame_layout.addWidget(self.radio_filter_type)
@@ -1565,6 +1676,45 @@ class MainWindow(QMainWindow):
 
         self.type_checkboxes = {}  # {tt_id: QCheckBox}
 
+    def _on_diagram_direction_filter_changed(self, index: int):
+        """上下列車表示フィルタコンボボックス変更時"""
+        self._update_diagram_view()
+
+    def _init_op_display_settings_popup(self):
+        """運用表示エリアの「表示設定」ポップアップウィジェットを初期化する"""
+        self.op_settings_popup = HoverPopupWindow(self.lbl_op_display_settings)
+        self.op_settings_popup.setFixedWidth(180)
+
+        frame = QFrame(self.op_settings_popup)
+        frame.setProperty("class", "popup_frame")
+        popup_layout = QVBoxLayout(self.op_settings_popup)
+        popup_layout.setContentsMargins(0, 0, 0, 0)
+        popup_layout.addWidget(frame)
+
+        frame_layout = QVBoxLayout(frame)
+        frame_layout.setContentsMargins(10, 10, 10, 10)
+        frame_layout.setSpacing(5)
+
+        # 運用表示エリアの表示幅コンボボックス (狭め: 1px/分, 標準: 2px/分, やや広め: 3px/分, 広め: 4px/分)
+        lbl_op_width = QLabel("表示幅:")
+        frame_layout.addWidget(lbl_op_width)
+
+        self.timeline_width_combo = QComboBox()
+        self.timeline_width_combo.setFixedHeight(28)
+        self.timeline_width_combo.addItem("狭め", "narrow")
+        self.timeline_width_combo.addItem("標準", "standard")
+        self.timeline_width_combo.addItem("やや広め", "slightly_wide")
+        self.timeline_width_combo.addItem("広め", "wide")
+
+        saved_timeline_width = self.app_settings.load_timeline_width_scale()
+        idx_tw = self.timeline_width_combo.findData(saved_timeline_width)
+        if idx_tw >= 0:
+            self.timeline_width_combo.setCurrentIndex(idx_tw)
+        else:
+            self.timeline_width_combo.setCurrentIndex(1)  # 標準
+        self.timeline_width_combo.currentIndexChanged.connect(self._on_timeline_width_changed)
+        frame_layout.addWidget(self.timeline_width_combo)
+
     def _init_diagram_display_settings_popup(self):
         """ダイヤグラムの「表示設定」ポップアップウィジェットを初期化する"""
         self.diagram_settings_popup = HoverPopupWindow(self.lbl_diagram_display_settings)
@@ -1578,7 +1728,7 @@ class MainWindow(QMainWindow):
 
         frame_layout = QVBoxLayout(frame)
         frame_layout.setContentsMargins(10, 10, 10, 10)
-        frame_layout.setSpacing(6)
+        frame_layout.setSpacing(5)
 
         # ダイヤグラム表示幅コンボボックス
         lbl_diag_width = QLabel("表示幅:")
@@ -1621,6 +1771,8 @@ class MainWindow(QMainWindow):
         self.diagram_height_combo.currentIndexChanged.connect(self._on_diagram_height_changed)
         frame_layout.addWidget(self.diagram_height_combo)
 
+        frame_layout.addSpacing(10)
+
         # 「発着番線占有表を表示」チェックボックス
         self.cb_show_track_allocation_chart = QCheckBox("発着番線占有表を表示")
         self.cb_show_track_allocation_chart.setChecked(self.app_settings.load_diagram_show_track_allocation_chart())
@@ -1652,7 +1804,7 @@ class MainWindow(QMainWindow):
         """プロジェクトデータに存在する全ての列車種別をチェックボックスとして構築する"""
         if not hasattr(self, "type_checkboxes"):
             return
-        
+
         # 以前のチェック状態を保持
         prev_states = {ttid: cb.isChecked() for ttid, cb in self.type_checkboxes.items()}
 
@@ -1673,7 +1825,7 @@ class MainWindow(QMainWindow):
 
             cb = QCheckBox(display_text)
             cb.setFixedHeight(24)
-            cb.setStyleSheet("font-size: 13px;")
+            cb.setCursor(Qt.PointingHandCursor)
             # 以前の状態があれば復元、なければFalse（デフォルトでチェックなし）
             is_checked = prev_states.get(ttid, False)
             cb.setChecked(is_checked)
@@ -1884,11 +2036,14 @@ class MainWindow(QMainWindow):
         self.diagram_view.scene.set_scales(scale_x, scale_y)
         self.diagram_header_view.scene.set_scale_x(scale_x)
 
+        filter_direction = self.diagram_direction_combo.currentData() if hasattr(self, "diagram_direction_combo") else "both"
+
         stations_data = self.diagram_view.update_diagram(
             self.project, selected_target, route_id, diagram_id,
             filter_train_type_ids=filter_train_type_ids,
             filter_operation_ids=filter_operation_ids,
-            show_track_allocation_chart=show_track_chart
+            show_track_allocation_chart=show_track_chart,
+            filter_direction=filter_direction
         )
         self.diagram_header_view.update_header()
         self.diagram_station_view.update_stations(self.project, stations_data)
@@ -1983,6 +2138,242 @@ class MainWindow(QMainWindow):
         self.diag_search_label.setText(f"{target_idx + 1}/{len(matches)}")
         self.diag_search_label.setStyleSheet("color: #333333;")
 
+    def _get_op_search_matches(self, query: str) -> list:
+        """現在のダイヤの全運用グループから、運用番号・列車番号が query に一致する候補リストを返す"""
+        if not query or not self.project:
+            return []
+
+        diagram_item = self.diagram_list_widget.currentItem()
+        diagram_id = diagram_item.data(Qt.UserRole) if diagram_item else None
+        if not diagram_id:
+            return []
+
+        diagram = self.project.diagrams.get(diagram_id, {})
+        op_groups = diagram.get("operation_groups", {})
+        operations = diagram.get("operations", {})
+        og_order = diagram.get("operation_groups_order", list(op_groups.keys()))
+        diag_lookup = getattr(self.project, "operation_train_lookup", {}).get(diagram_id, {})
+
+        matches = []
+        for og_id in og_order:
+            og = op_groups.get(og_id)
+            if not og:
+                continue
+            for row_idx, op_id in enumerate(og.get("operations", [])):
+                op = operations.get(op_id, {})
+                op_num = op.get("operation_number", "")
+                if query in op_num:
+                    matches.append({
+                        "type": "operation",
+                        "og_id": og_id,
+                        "op_id": op_id,
+                        "row_idx": row_idx,
+                        "operation_number": op_num,
+                    })
+
+                # この運用に紐づく列車を検索
+                train_entries = diag_lookup.get(op_id, [])
+                matched_trains = []
+                for entry in train_entries:
+                    route_id = entry["route_id"]
+                    direction = entry["direction"]
+                    direction_key = "inbound_trains" if direction == "inbound" else "outbound_trains"
+                    route = self.project.routes.get(route_id, {})
+                    m_train = route.get(direction_key, {}).get(entry["train_id"], {})
+                    t_num = m_train.get("train_number", "")
+                    if query in t_num:
+                        # 発車時刻でソートするために取得
+                        tbd = route.get("trains_by_diagram", {}).get(diagram_id, {})
+                        d_train = tbd.get(direction_key, {}).get(entry["train_id"], {})
+                        stations = d_train.get("stations", {})
+                        first_dep = 999999
+                        for st_data in stations.values():
+                            dep_str = st_data.get("departure") or st_data.get("arrival")
+                            if dep_str:
+                                m = self.timeline_view.scene._time_to_minutes(dep_str)
+                                if m is not None and m < first_dep:
+                                    first_dep = m
+                        matched_trains.append({
+                            "type": "train",
+                            "og_id": og_id,
+                            "op_id": op_id,
+                            "row_idx": row_idx,
+                            "route_id": route_id,
+                            "direction_key": direction_key,
+                            "train_id": entry["train_id"],
+                            "train_number": t_num,
+                            "first_dep": first_dep,
+                        })
+                matched_trains.sort(key=lambda x: x["first_dep"])
+                matches.extend(matched_trains)
+
+        return matches
+
+    def _clear_op_highlight(self):
+        """運用表示エリアの検索ハイライトをすべて解除する"""
+        if hasattr(self, "timeline_view") and self.timeline_view.scene:
+            self.timeline_view.scene.clear_highlight()
+        for op_id, (left_label, op_num, car_count, _item) in getattr(self, "op_list_labels", {}).items():
+            left_label.setText(
+                f"<b style='font-size: 14px; text-decoration: underline;'>{html.escape(op_num)}</b>"
+                f"<br/><span style='font-size: 12px; color: gray;'>({car_count}両)</span>"
+            )
+        self.current_op_highlight = None
+        self.current_op_highlight_query = ""
+
+    def _apply_op_highlight(self, match: dict, query: str, scroll: bool = True):
+        """指定した検索結果（運用または列車）をハイライトし、必要に応じてスクロールする"""
+        self._clear_op_highlight()
+        if not match:
+            return
+
+        self.current_op_highlight = match
+        self.current_op_highlight_query = query
+        op_id = match["op_id"]
+
+        if match["type"] == "operation":
+            info = self.op_list_labels.get(op_id)
+            if info:
+                left_label, op_num, car_count, list_item = info
+                escaped_num = html.escape(op_num)
+                escaped_query = html.escape(query)
+                highlighted_num = escaped_num.replace(
+                    escaped_query,
+                    f"<span style='background-color: #ffee00;'>{escaped_query}</span>"
+                )
+                left_label.setText(
+                    f"<b style='font-size: 14px; text-decoration: underline;'>{highlighted_num}</b>"
+                    f"<br/><span style='font-size: 12px; color: gray;'>({car_count}両)</span>"
+                )
+                if scroll:
+                    self.op_list_widget.scrollToItem(list_item)
+                    viewport_h = self.timeline_view.viewport().height()
+                    row_y = match.get("row_idx", 0) * 70 + 35
+                    self.timeline_view.verticalScrollBar().setValue(max(0, int(row_y - viewport_h / 2)))
+
+        elif match["type"] == "train":
+            item = self.timeline_view.scene.highlight_train(
+                op_id, match["route_id"], match["direction_key"], match["train_id"], query
+            )
+            if scroll:
+                info = self.op_list_labels.get(op_id)
+                if info:
+                    self.op_list_widget.scrollToItem(info[3])
+                if item:
+                    center = item.rect().center()
+                    viewport_w = self.timeline_view.viewport().width()
+                    viewport_h = self.timeline_view.viewport().height()
+                    self.timeline_view.horizontalScrollBar().setValue(max(0, int(center.x() - viewport_w / 2)))
+                    self.timeline_view.verticalScrollBar().setValue(max(0, int(center.y() - viewport_h / 2)))
+
+    def _select_op_search_match(self, match: dict, query: str, scroll: bool = True):
+        """指定した検索結果を選択し、必要なら運用グループを切り替えてハイライト・スクロールする"""
+        if not match:
+            return
+        og_id = match["og_id"]
+        if self.op_group_combo.currentData() != og_id:
+            idx = self.op_group_combo.findData(og_id)
+            if idx >= 0:
+                self.op_group_combo.setCurrentIndex(idx)
+        self._apply_op_highlight(match, query, scroll=scroll)
+
+    def _update_op_search_state(self, auto_select_first: bool = False):
+        """運用表示エリア検索ボックスの入力状態に基づいてラベル、ボタン状態、ハイライトを更新する"""
+        query = self.op_search_edit.text().strip()
+        if not query:
+            self.op_search_label.setText("")
+            self.btn_op_search_prev.setEnabled(False)
+            self.btn_op_search_next.setEnabled(False)
+            self._clear_op_highlight()
+            return
+
+        matches = self._get_op_search_matches(query)
+        total = len(matches)
+
+        if total == 0:
+            self.op_search_label.setText("該当無し")
+            self.op_search_label.setStyleSheet("color: #cc3333;")
+            self.btn_op_search_prev.setEnabled(False)
+            self.btn_op_search_next.setEnabled(False)
+            self._clear_op_highlight()
+        else:
+            self.btn_op_search_prev.setEnabled(True)
+            self.btn_op_search_next.setEnabled(True)
+
+            if auto_select_first:
+                # 現在表示中の運用グループ以降で最初の検索結果を優先
+                current_og_id = self.op_group_combo.currentData()
+                diagram_item = self.diagram_list_widget.currentItem()
+                diagram_id = diagram_item.data(Qt.UserRole) if diagram_item else None
+                diagram = self.project.diagrams.get(diagram_id, {}) if (self.project and diagram_id) else {}
+                op_groups = diagram.get("operation_groups", {})
+                og_order = diagram.get("operation_groups_order", list(op_groups.keys()))
+                current_og_idx = og_order.index(current_og_id) if current_og_id in og_order else 0
+
+                target_idx = 0
+                for i, m in enumerate(matches):
+                    m_og_idx = og_order.index(m["og_id"]) if m["og_id"] in og_order else -1
+                    if m_og_idx >= current_og_idx:
+                        target_idx = i
+                        break
+
+                target_match = matches[target_idx]
+                self._select_op_search_match(target_match, query, scroll=True)
+                current_rank = target_idx + 1
+            else:
+                if self.current_op_highlight in matches:
+                    current_rank = matches.index(self.current_op_highlight) + 1
+                    self._select_op_search_match(self.current_op_highlight, query, scroll=False)
+                else:
+                    target_match = matches[0]
+                    self._select_op_search_match(target_match, query, scroll=True)
+                    current_rank = 1
+
+            self.op_search_label.setText(f"{current_rank}/{total}")
+            self.op_search_label.setStyleSheet("color: #333333;")
+
+    def _on_op_search_text_changed(self, text: str):
+        """運用表示エリア検索テキスト変更時の処理"""
+        self._update_op_search_state(auto_select_first=True)
+
+    def _on_op_search_next_clicked(self):
+        """運用表示エリア検索の次へボタンクリック時の処理"""
+        query = self.op_search_edit.text().strip()
+        if not query:
+            return
+        matches = self._get_op_search_matches(query)
+        if not matches:
+            return
+
+        if self.current_op_highlight in matches:
+            curr_idx = matches.index(self.current_op_highlight)
+            target_idx = (curr_idx + 1) % len(matches)
+        else:
+            target_idx = 0
+
+        self._select_op_search_match(matches[target_idx], query, scroll=True)
+        self.op_search_label.setText(f"{target_idx + 1}/{len(matches)}")
+        self.op_search_label.setStyleSheet("color: #333333;")
+
+    def _on_op_search_prev_clicked(self):
+        """運用表示エリア検索の前へボタンクリック時の処理"""
+        query = self.op_search_edit.text().strip()
+        if not query:
+            return
+        matches = self._get_op_search_matches(query)
+        if not matches:
+            return
+
+        if self.current_op_highlight in matches:
+            curr_idx = matches.index(self.current_op_highlight)
+            target_idx = (curr_idx - 1) % len(matches)
+        else:
+            target_idx = len(matches) - 1
+
+        self._select_op_search_match(matches[target_idx], query, scroll=True)
+        self.op_search_label.setText(f"{target_idx + 1}/{len(matches)}")
+        self.op_search_label.setStyleSheet("color: #333333;")
+
     def _on_diag_search_prev_clicked(self):
         """運行ダイヤグラム検索の右移動ボタン（左＝時間前の列車へ）クリック時の処理"""
         query = self.diag_search_edit.text().strip()
@@ -2003,6 +2394,242 @@ class MainWindow(QMainWindow):
         self._select_diagram_train(target_train, query)
         self.diag_search_label.setText(f"{target_idx + 1}/{len(matches)}")
         self.diag_search_label.setStyleSheet("color: #333333;")
+
+    def _get_op_search_matches(self, query: str) -> list:
+        """現在のダイヤの全運用グループから、運用番号・列車番号が query に一致する候補リストを返す"""
+        if not query or not self.project:
+            return []
+
+        diagram_item = self.diagram_list_widget.currentItem()
+        diagram_id = diagram_item.data(Qt.UserRole) if diagram_item else None
+        if not diagram_id:
+            return []
+
+        diagram = self.project.diagrams.get(diagram_id, {})
+        op_groups = diagram.get("operation_groups", {})
+        operations = diagram.get("operations", {})
+        og_order = diagram.get("operation_groups_order", list(op_groups.keys()))
+        diag_lookup = getattr(self.project, "operation_train_lookup", {}).get(diagram_id, {})
+
+        matches = []
+        for og_id in og_order:
+            og = op_groups.get(og_id)
+            if not og:
+                continue
+            for row_idx, op_id in enumerate(og.get("operations", [])):
+                op = operations.get(op_id, {})
+                op_num = op.get("operation_number", "")
+                if query in op_num:
+                    matches.append({
+                        "type": "operation",
+                        "og_id": og_id,
+                        "op_id": op_id,
+                        "row_idx": row_idx,
+                        "operation_number": op_num,
+                    })
+
+                # この運用に紐づく列車を検索
+                train_entries = diag_lookup.get(op_id, [])
+                matched_trains = []
+                for entry in train_entries:
+                    route_id = entry["route_id"]
+                    direction = entry["direction"]
+                    direction_key = "inbound_trains" if direction == "inbound" else "outbound_trains"
+                    route = self.project.routes.get(route_id, {})
+                    m_train = route.get(direction_key, {}).get(entry["train_id"], {})
+                    t_num = m_train.get("train_number", "")
+                    if query in t_num:
+                        # 発車時刻でソートするために取得
+                        tbd = route.get("trains_by_diagram", {}).get(diagram_id, {})
+                        d_train = tbd.get(direction_key, {}).get(entry["train_id"], {})
+                        stations = d_train.get("stations", {})
+                        first_dep = 999999
+                        for st_data in stations.values():
+                            dep_str = st_data.get("departure") or st_data.get("arrival")
+                            if dep_str:
+                                m = self.timeline_view.scene._time_to_minutes(dep_str)
+                                if m is not None and m < first_dep:
+                                    first_dep = m
+                        matched_trains.append({
+                            "type": "train",
+                            "og_id": og_id,
+                            "op_id": op_id,
+                            "row_idx": row_idx,
+                            "route_id": route_id,
+                            "direction_key": direction_key,
+                            "train_id": entry["train_id"],
+                            "train_number": t_num,
+                            "first_dep": first_dep,
+                        })
+                matched_trains.sort(key=lambda x: x["first_dep"])
+                matches.extend(matched_trains)
+
+        return matches
+
+    def _clear_op_highlight(self):
+        """運用表示エリアの検索ハイライトをすべて解除する"""
+        if hasattr(self, "timeline_view") and self.timeline_view.scene:
+            self.timeline_view.scene.clear_highlight()
+        for op_id, (left_label, op_num, car_count, _item) in getattr(self, "op_list_labels", {}).items():
+            left_label.setText(
+                f"<b style='font-size: 14px; text-decoration: underline;'>{html.escape(op_num)}</b>"
+                f"<br/><span style='font-size: 12px; color: gray;'>({car_count}両)</span>"
+            )
+        self.current_op_highlight = None
+        self.current_op_highlight_query = ""
+
+    def _apply_op_highlight(self, match: dict, query: str, scroll: bool = True):
+        """指定した検索結果（運用または列車）をハイライトし、必要に応じてスクロールする"""
+        self._clear_op_highlight()
+        if not match:
+            return
+
+        self.current_op_highlight = match
+        self.current_op_highlight_query = query
+        op_id = match["op_id"]
+
+        if match["type"] == "operation":
+            info = self.op_list_labels.get(op_id)
+            if info:
+                left_label, op_num, car_count, list_item = info
+                escaped_num = html.escape(op_num)
+                escaped_query = html.escape(query)
+                highlighted_num = escaped_num.replace(
+                    escaped_query,
+                    f"<span style='background-color: #ffee00;'>{escaped_query}</span>"
+                )
+                left_label.setText(
+                    f"<b style='font-size: 14px; text-decoration: underline;'>{highlighted_num}</b>"
+                    f"<br/><span style='font-size: 12px; color: gray;'>({car_count}両)</span>"
+                )
+                if scroll:
+                    self.op_list_widget.scrollToItem(list_item)
+                    viewport_h = self.timeline_view.viewport().height()
+                    row_y = match.get("row_idx", 0) * 70 + 35
+                    self.timeline_view.verticalScrollBar().setValue(max(0, int(row_y - viewport_h / 2)))
+
+        elif match["type"] == "train":
+            item = self.timeline_view.scene.highlight_train(
+                op_id, match["route_id"], match["direction_key"], match["train_id"], query
+            )
+            if scroll:
+                info = self.op_list_labels.get(op_id)
+                if info:
+                    self.op_list_widget.scrollToItem(info[3])
+                if item:
+                    center = item.rect().center()
+                    viewport_w = self.timeline_view.viewport().width()
+                    viewport_h = self.timeline_view.viewport().height()
+                    self.timeline_view.horizontalScrollBar().setValue(max(0, int(center.x() - viewport_w / 2)))
+                    self.timeline_view.verticalScrollBar().setValue(max(0, int(center.y() - viewport_h / 2)))
+
+    def _select_op_search_match(self, match: dict, query: str, scroll: bool = True):
+        """指定した検索結果を選択し、必要なら運用グループを切り替えてハイライト・スクロールする"""
+        if not match:
+            return
+        og_id = match["og_id"]
+        if self.op_group_combo.currentData() != og_id:
+            idx = self.op_group_combo.findData(og_id)
+            if idx >= 0:
+                self.op_group_combo.setCurrentIndex(idx)
+        self._apply_op_highlight(match, query, scroll=scroll)
+
+    def _update_op_search_state(self, auto_select_first: bool = False):
+        """運用表示エリア検索ボックスの入力状態に基づいてラベル、ボタン状態、ハイライトを更新する"""
+        query = self.op_search_edit.text().strip()
+        if not query:
+            self.op_search_label.setText("")
+            self.btn_op_search_prev.setEnabled(False)
+            self.btn_op_search_next.setEnabled(False)
+            self._clear_op_highlight()
+            return
+
+        matches = self._get_op_search_matches(query)
+        total = len(matches)
+
+        if total == 0:
+            self.op_search_label.setText("該当無し")
+            self.op_search_label.setStyleSheet("color: #cc3333;")
+            self.btn_op_search_prev.setEnabled(False)
+            self.btn_op_search_next.setEnabled(False)
+            self._clear_op_highlight()
+        else:
+            self.btn_op_search_prev.setEnabled(True)
+            self.btn_op_search_next.setEnabled(True)
+
+            if auto_select_first:
+                # 現在表示中の運用グループ以降で最初の検索結果を優先
+                current_og_id = self.op_group_combo.currentData()
+                diagram_item = self.diagram_list_widget.currentItem()
+                diagram_id = diagram_item.data(Qt.UserRole) if diagram_item else None
+                diagram = self.project.diagrams.get(diagram_id, {}) if (self.project and diagram_id) else {}
+                op_groups = diagram.get("operation_groups", {})
+                og_order = diagram.get("operation_groups_order", list(op_groups.keys()))
+                current_og_idx = og_order.index(current_og_id) if current_og_id in og_order else 0
+
+                target_idx = 0
+                for i, m in enumerate(matches):
+                    m_og_idx = og_order.index(m["og_id"]) if m["og_id"] in og_order else -1
+                    if m_og_idx >= current_og_idx:
+                        target_idx = i
+                        break
+
+                target_match = matches[target_idx]
+                self._select_op_search_match(target_match, query, scroll=True)
+                current_rank = target_idx + 1
+            else:
+                if self.current_op_highlight in matches:
+                    current_rank = matches.index(self.current_op_highlight) + 1
+                    self._select_op_search_match(self.current_op_highlight, query, scroll=False)
+                else:
+                    target_match = matches[0]
+                    self._select_op_search_match(target_match, query, scroll=True)
+                    current_rank = 1
+
+            self.op_search_label.setText(f"{current_rank}/{total}")
+            self.op_search_label.setStyleSheet("color: #333333;")
+
+    def _on_op_search_text_changed(self, text: str):
+        """運用表示エリア検索テキスト変更時の処理"""
+        self._update_op_search_state(auto_select_first=True)
+
+    def _on_op_search_next_clicked(self):
+        """運用表示エリア検索の次へボタンクリック時の処理"""
+        query = self.op_search_edit.text().strip()
+        if not query:
+            return
+        matches = self._get_op_search_matches(query)
+        if not matches:
+            return
+
+        if self.current_op_highlight in matches:
+            curr_idx = matches.index(self.current_op_highlight)
+            target_idx = (curr_idx + 1) % len(matches)
+        else:
+            target_idx = 0
+
+        self._select_op_search_match(matches[target_idx], query, scroll=True)
+        self.op_search_label.setText(f"{target_idx + 1}/{len(matches)}")
+        self.op_search_label.setStyleSheet("color: #333333;")
+
+    def _on_op_search_prev_clicked(self):
+        """運用表示エリア検索の前へボタンクリック時の処理"""
+        query = self.op_search_edit.text().strip()
+        if not query:
+            return
+        matches = self._get_op_search_matches(query)
+        if not matches:
+            return
+
+        if self.current_op_highlight in matches:
+            curr_idx = matches.index(self.current_op_highlight)
+            target_idx = (curr_idx - 1) % len(matches)
+        else:
+            target_idx = len(matches) - 1
+
+        self._select_op_search_match(matches[target_idx], query, scroll=True)
+        self.op_search_label.setText(f"{target_idx + 1}/{len(matches)}")
+        self.op_search_label.setStyleSheet("color: #333333;")
 
 
 # アプリ起動処理

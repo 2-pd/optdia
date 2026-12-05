@@ -35,6 +35,7 @@ class TimetableModel(QAbstractTableModel):
         self.row_headers = ["列車番号", "運転日", "運用番号", "両数", "種別・愛称", "号数", "行き先"]
         self.train_ids = []
         self.station_rows = []
+        self.row_station_ids = []
         self.full_stop_sequence = []
         self.full_stop_configs = []
         self._stop_lookup = {}  # normalization 高速化用
@@ -249,6 +250,7 @@ class TimetableModel(QAbstractTableModel):
         self.direction = direction
         self.train_ids = []
         self.station_rows = []
+        self.row_station_ids = []
         self.full_stop_sequence = []
         self.full_stop_configs = []
         self._dest_cache = {}
@@ -370,6 +372,10 @@ class TimetableModel(QAbstractTableModel):
                         order.append(new_id)
                 self.train_ids = order
 
+        self.row_station_ids = [None] * len(self.row_headers) + [
+            self.full_stop_sequence[r_def["stop_idx"]]
+            for r_def in self.station_rows
+        ]
         self._normalize_all_trains()
         self.endResetModel()
 
@@ -395,9 +401,24 @@ class TimetableModel(QAbstractTableModel):
         for train in m_trains.values():
             self._normalize_train_stops(train)
 
+    def _update_train_stop_index_cache(self, train):
+        """駅の表示順インデックスに対応する train['stops'] 内のインデックスをキャッシュする"""
+        stops = train.get("stops") or []
+        if not stops:
+            train["_station_row_stop_indices"] = [None] * len(self.station_rows)
+            return
+        stop_idx_to_list_idx = {
+            s["stop_idx"]: i for i, s in enumerate(stops) if "stop_idx" in s
+        }
+        train["_station_row_stop_indices"] = [
+            stop_idx_to_list_idx.get(r_def["stop_idx"]) for r_def in self.station_rows
+        ]
+
     def _normalize_train_stops(self, train):
         """個別の列車の stops リストを現在の full_stop_configs に基づいて再構成（マージ・分割）する"""
+        train.pop("_placeholder_cache", None)
         if not train.get("stops"):
+            self._update_train_stop_index_cache(train)
             return
 
         # 空文字列を None に統一する（誤った仕様で作成されたデータへの対策）
@@ -449,6 +470,27 @@ class TimetableModel(QAbstractTableModel):
                     s["arrival_time"] = None
                 if config.get("is_segment_end"):
                     s["departure_time"] = None
+
+        # 逆転時刻（赤文字警告）および時刻設定済みstop_idxの事前計算キャッシュ
+        prev_secs = None
+        rev_indices = set()
+        timed_indices = set()
+        num_headers = len(self.row_headers)
+        for r_idx, r_def in enumerate(self.station_rows):
+            stop = train["_stop_map"].get(r_def["stop_idx"])
+            if not stop:
+                continue
+            time_val = stop.get("arrival_time" if r_def["type"] == "arr" else "departure_time")
+            if time_val:
+                timed_indices.add(r_def["stop_idx"])
+                secs = self._time_to_seconds(time_val)
+                if secs is not None:
+                    if prev_secs is not None and secs < prev_secs:
+                        rev_indices.add(num_headers + r_idx)
+                    prev_secs = secs
+        train["_reverse_time_rows"] = rev_indices
+        train["_timed_stop_indices"] = timed_indices
+        self._update_train_stop_index_cache(train)
 
     def flags(self, index):
         if not index.isValid(): return Qt.ItemIsEnabled
@@ -928,18 +970,20 @@ class TimetableModel(QAbstractTableModel):
                         return QColor(Qt.gray)
 
             if row >= len(self.row_headers):
-                val = self.data(index, Qt.EditRole) # 秒を含む正確な時刻で比較
-                secs = self._time_to_seconds(val)
-                if secs is not None:
-                    # 運転日行と運用番号行をスキップして前の時刻を探す
-                    # row_headersの長さが7なので、時刻行の開始は7から
-                    # 列車番号(0), 運転日(1), 運用番号(2), 両数(3), 種別・愛称(4), 号数(5), 行き先(6)
-                    for r in range(row - 1, len(self.row_headers) - 1, -1): # 列車番号(0)より下は時刻行
-                        p_val = self.data(self.index(r, col), Qt.EditRole)
-                        p_secs = self._time_to_seconds(p_val)
-                        if p_secs is not None:
-                            if secs < p_secs: return QColor(Qt.red)
-                            break
+                rev_rows = m_train.get("_reverse_time_rows")
+                if rev_rows is not None:
+                    if row in rev_rows:
+                        return QColor(Qt.red)
+                else:
+                    val = self.data(index, Qt.EditRole) # 秒を含む正確な時刻で比較
+                    secs = self._time_to_seconds(val)
+                    if secs is not None:
+                        for r in range(row - 1, len(self.row_headers) - 1, -1):
+                            p_val = self.data(self.index(r, col), Qt.EditRole)
+                            p_secs = self._time_to_seconds(p_val)
+                            if p_secs is not None:
+                                if secs < p_secs: return QColor(Qt.red)
+                                break
             return None
         if role in (Qt.DisplayRole, Qt.EditRole):
             if row == 0: return m_train.get("train_number", "") # 列車番号

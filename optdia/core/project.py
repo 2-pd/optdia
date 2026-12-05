@@ -584,7 +584,12 @@ class OptDiaProject:
 
     def _clean_train_for_export(self, train_data: dict):
         """保存用に列車データから一時的な管理用フラグやインデックスを削除する"""
-        clean_train = {k: v for k, v in train_data.items() if k not in ["to_be_saved", "_diagram_ids", "_stop_map", "_preceding_trains"]}
+        excluded_keys = {
+            "to_be_saved", "_diagram_ids", "_stop_map", "_preceding_trains",
+            "_placeholder_cache", "_timed_stop_indices", "_reverse_time_rows",
+            "_station_row_stop_indices"
+        }
+        clean_train = {k: v for k, v in train_data.items() if k not in excluded_keys}
         if "stops" in clean_train:
             # 保存直前に、不要なデータの削除と、同一駅・路線の連続するデータの統合を行う
             stops = self._normalize_train_stops_for_save(clean_train["stops"])

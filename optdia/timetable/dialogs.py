@@ -1,9 +1,10 @@
 import copy
+import html
 import re
 from PySide6.QtCore import Qt, QModelIndex, QSize
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QPushButton, QGroupBox, QLineEdit,
+    QAbstractItemView, QDialog, QVBoxLayout, QHBoxLayout, QPushButton, QGroupBox, QLineEdit,
     QComboBox, QLabel, QScrollArea, QWidget, QListWidget, QListWidgetItem,
     QCheckBox, QPlainTextEdit, QMessageBox, QRadioButton, QButtonGroup, QSpinBox
 )
@@ -28,29 +29,29 @@ class TrainPicker(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(5, 5, 5, 5)
         layout.setSpacing(2)
-        
+
         self.search_edit = QLineEdit()
         self.search_edit.setPlaceholderText("列車番号で検索...")
         self.search_edit.textChanged.connect(self._on_search_text_changed)
         layout.addWidget(self.search_edit)
-        
+
         self.list_widget = QListWidget(self)
         self.list_widget.setStyleSheet("border: 1px solid #dddddd;")
         self.list_widget.setItemDelegate(HtmlDelegate(self))
-        
+
         route = project.routes.get(route_id, {})
         tbd = route.get("trains_by_diagram", {}).get(diagram_id, {})
         train_key = "inbound_trains" if direction == "inbound" else "outbound_trains"
         order_key = train_key + "_order"
-        
+
         d_trains = tbd.get(train_key, {})
         m_trains = route.get(train_key, {})
         order = tbd.get(order_key, [])
-        
+
         for tid in order:
             if tid in excluded_ids:
                 continue
-            
+
             d_train = d_trains[tid]
             m_train = m_trains[tid]
             if not d_train.get("to_be_saved"):
@@ -69,7 +70,7 @@ class TrainPicker(QDialog):
 
             tt_short = (tt.get("train_type_short_name") or tt.get("train_type_name") or "") if tt else ""
             tt_display = f"<font color='{tt_color}'>{tt_short}</font>"
-            
+
             if first_stop:
                 seid = first_stop.get("station_entry_id")
                 sid = getattr(project, "station_entry_to_station_id", {}).get(seid, first_stop.get("station_id"))
@@ -79,17 +80,17 @@ class TrainPicker(QDialog):
             else:
                 display_text = f"{num} {tt_display}"
                 search_text = f"{num} {tt_short}"
-                
+
             item = QListWidgetItem(display_text)
             item.setData(Qt.UserRole, tid)
             item.setData(Qt.UserRole + 1, search_text.lower())
             self.list_widget.addItem(item)
-            
+
             # 現在設定されている列車がある場合はハイライトし、スクロールする
             if tid == current_train_id:
                 self.list_widget.setCurrentItem(item)
                 self.list_widget.scrollToItem(item)
-            
+
         self.list_widget.itemClicked.connect(self._on_item_clicked)
         layout.addWidget(self.list_widget)
 
@@ -99,7 +100,7 @@ class TrainPicker(QDialog):
             info_label.setProperty("class", "informational_text")
             info_label.setWordWrap(True)
             layout.addWidget(info_label)
-        
+
         # 呼び出し元のボタンの幅に合わせる
         self.setFixedWidth(parent.width() if parent else 300)
         self.setFixedHeight(240 if min_departure_time else 220)
@@ -117,6 +118,180 @@ class TrainPicker(QDialog):
         self.selected_train_id = item.data(Qt.UserRole)
         self.accept()
 
+# 運転ダイヤ別列車の分離ダイアログ
+class SeparateTrainByDiagramDialog(QDialog):
+    def __init__(self, parent, project: OptDiaProject, train_id: str, current_diagram_id: str, route_id: str, direction: str):
+        super().__init__(parent)
+        self.project = project
+        self.train_id = train_id
+        self.current_diagram_id = current_diagram_id
+        self.route_id = route_id
+        self.direction = direction
+
+        self.setWindowTitle("他の運転ダイヤから列車を分離")
+        self.resize(540, 480)
+
+        route = project.routes.get(route_id, {})
+        train_key = "inbound_trains" if direction == "inbound" else "outbound_trains"
+        m_train = route.get(train_key, {}).get(train_id, {})
+        train_number = m_train.get("train_number") or "(番号なし)"
+        tt_id = m_train.get("train_type_id")
+        tt = project.train_types.get(tt_id) if tt_id else None
+        main_color = tt.get("main_color", "#333333") if tt else "#333333"
+        active_diagram_ids = m_train.get("_diagram_ids", [])
+
+        layout = QVBoxLayout(self)
+
+        desc_label = QLabel(
+            "複数の運転ダイヤに設定されている列車を、2つの運転ダイヤグループで個別に運転される列車として切り分けることができます。"
+        )
+        desc_label.setWordWrap(True)
+        desc_label.setProperty("class", "informational_text")
+        layout.addWidget(desc_label)
+
+        train_label = QLabel(
+            f'対象列車の列車番号: <span style="color: {main_color}; font-weight: bold;">{html.escape(train_number)}</span>'
+        )
+        layout.addWidget(train_label)
+
+        lists_layout = QHBoxLayout()
+
+        # 1つ目の垂直レイアウト: グループA
+        group_a_layout = QVBoxLayout()
+        group_a_label = QLabel("グループA")
+        font_a = group_a_label.font()
+        font_a.setBold(True)
+        group_a_label.setFont(font_a)
+        group_a_layout.addWidget(group_a_label)
+
+        self.list_a = QListWidget()
+        self._configure_list_widget(self.list_a)
+        group_a_layout.addWidget(self.list_a)
+        lists_layout.addLayout(group_a_layout)
+
+        # 2つ目の垂直レイアウト: 移動ボタン
+        btn_layout = QVBoxLayout()
+        btn_layout.addStretch()
+        self.to_b_btn = QPushButton("→")
+        self.to_a_btn = QPushButton("←")
+        self.to_b_btn.setFixedWidth(40)
+        self.to_a_btn.setFixedWidth(40)
+        btn_layout.addWidget(self.to_b_btn)
+        btn_layout.addWidget(self.to_a_btn)
+        btn_layout.addStretch()
+        lists_layout.addLayout(btn_layout)
+
+        # 3つ目の垂直レイアウト: グループB
+        group_b_layout = QVBoxLayout()
+        group_b_label = QLabel("グループB")
+        font_b = group_b_label.font()
+        font_b.setBold(True)
+        group_b_label.setFont(font_b)
+        group_b_layout.addWidget(group_b_label)
+
+        self.list_b = QListWidget()
+        self._configure_list_widget(self.list_b)
+        group_b_layout.addWidget(self.list_b)
+        lists_layout.addLayout(group_b_layout)
+
+        layout.addLayout(lists_layout)
+
+        drag_label = QLabel("運転ダイヤはドラッグ操作でも別のグループへ移動できます。")
+        drag_label.setProperty("class", "informational_text")
+        layout.addWidget(drag_label)
+
+        layout.addSpacing(20)
+
+        # 初期データ設定
+        for did in project.diagrams_order:
+            if did not in active_diagram_ids:
+                continue
+            diag = project.diagrams.get(did, {})
+            item = QListWidgetItem(diag.get("diagram_name", did))
+            item.setData(Qt.UserRole, did)
+            if did == current_diagram_id:
+                item_font = item.font()
+                item_font.setBold(True)
+                item.setFont(item_font)
+                self.list_b.addItem(item)
+            else:
+                self.list_a.addItem(item)
+
+        bottom_buttons = QHBoxLayout()
+        bottom_buttons.addStretch()
+        ok_btn = QPushButton("OK")
+        ok_btn.setProperty("class", "ok_button")
+        cancel_btn = QPushButton("キャンセル")
+        bottom_buttons.addWidget(ok_btn)
+        bottom_buttons.addWidget(cancel_btn)
+        layout.addLayout(bottom_buttons)
+
+        self.to_b_btn.clicked.connect(lambda: self._move_selected(self.list_a, self.list_b))
+        self.to_a_btn.clicked.connect(lambda: self._move_selected(self.list_b, self.list_a))
+        ok_btn.clicked.connect(self._on_ok)
+        cancel_btn.clicked.connect(self.reject)
+
+    def _configure_list_widget(self, list_widget: QListWidget):
+        list_widget.setDragEnabled(True)
+        list_widget.setAcceptDrops(True)
+        list_widget.setDragDropMode(QAbstractItemView.DragDrop)
+        list_widget.setDefaultDropAction(Qt.MoveAction)
+        list_widget.setSelectionMode(QAbstractItemView.ExtendedSelection)
+
+    def _move_selected(self, src: QListWidget, dst: QListWidget):
+        selected_rows = sorted((src.row(item) for item in src.selectedItems()), reverse=True)
+        taken_items = [src.takeItem(row) for row in selected_rows]
+        for item in reversed(taken_items):
+            dst.addItem(item)
+
+    def _on_ok(self):
+        if self.list_a.count() == 0:
+            QMessageBox.warning(self, "エラー", "グループAに運転ダイヤがありません")
+            return
+        if self.list_b.count() == 0:
+            QMessageBox.warning(self, "エラー", "グループBに運転ダイヤがありません")
+            return
+
+        route = self.project.routes.get(self.route_id)
+        if not route:
+            self.accept()
+            return
+
+        train_key = "inbound_trains" if self.direction == "inbound" else "outbound_trains"
+        order_key = train_key + "_order"
+        m_trains = route.get(train_key, {})
+        orig_m_train = m_trains.get(self.train_id)
+        if not orig_m_train:
+            self.accept()
+            return
+
+        group_a_ids = [self.list_a.item(i).data(Qt.UserRole) for i in range(self.list_a.count())]
+        group_b_ids = [self.list_b.item(i).data(Qt.UserRole) for i in range(self.list_b.count())]
+
+        while True:
+            new_train_id = generate_random_id()
+            if new_train_id not in m_trains:
+                break
+
+        new_m_train = copy.deepcopy(orig_m_train)
+        new_m_train["_diagram_ids"] = list(group_b_ids)
+        orig_m_train["_diagram_ids"] = list(group_a_ids)
+        m_trains[new_train_id] = new_m_train
+
+        tbd_map = route.get("trains_by_diagram", {})
+        for did in group_b_ids:
+            tbd = tbd_map.get(did, {})
+            d_trains = tbd.get(train_key)
+            order = tbd.get(order_key)
+            if d_trains is not None and self.train_id in d_trains:
+                d_train = d_trains.pop(self.train_id)
+                d_train["train_id"] = new_train_id
+                d_trains[new_train_id] = d_train
+            if order is not None and self.train_id in order:
+                order[order.index(self.train_id)] = new_train_id
+
+        self.accept()
+
 # 運転ダイヤの選択ダイアログ
 class DiagramPicker(QDialog):
     def __init__(self, parent, project: OptDiaProject, train_id, current_diagram_id: str, route_id: str, direction: str):
@@ -131,29 +306,29 @@ class DiagramPicker(QDialog):
         self.current_diagram_id = current_diagram_id
         self.route_id = route_id
         self.direction = direction
-        
+
         self._initial_checkbox_states = {} # 初期チェック状態を保持
         self.setWindowTitle("運転ダイヤの選択")
         self.setFixedSize(320, 480)
-        
+
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("この列車が運転されるダイヤを選択してください:"))
-        
+
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setStyleSheet("QScrollArea { border: none; }")
         scroll_content = QWidget()
         self.scroll_layout = QVBoxLayout(scroll_content)
         self.scroll_layout.setAlignment(Qt.AlignTop)
-        
+
         self.checkboxes = {} # diagram_id -> QCheckBox
-        
+
         # 現在の方面のマスタ列車情報を取得して、既に割り当てられているダイヤを特定
         route = project.routes.get(route_id)
         train_key = "inbound_trains" if direction == "inbound" else "outbound_trains"
         m_train = route.get(train_key, {}).get(self.train_id, {})
         active_diagram_ids = m_train.get("_diagram_ids", [])
-        
+
         # プロジェクトのダイヤ定義順にチェックボックスを並べる
         for did in project.diagrams_order:
             diag = project.diagrams[did]
@@ -161,20 +336,27 @@ class DiagramPicker(QDialog):
             cb = QCheckBox(diag.get("diagram_name", did))
             if did in active_diagram_ids:
                 cb.setChecked(True)
-            
+
             # 現在表示中のダイヤは解除不可
             if did == current_diagram_id:
                 cb.setEnabled(False)
                 cb.setChecked(True)
             self._initial_checkbox_states[did] = cb.isChecked() # 初期状態を記録
             cb.setStyleSheet(f"QCheckBox {{ font-size: 14px; background-color: {bg_color}; }}")
-            
+
             self.checkboxes[did] = cb
             self.scroll_layout.addWidget(cb)
-            
+
         scroll.setWidget(scroll_content)
         layout.addWidget(scroll)
-        
+
+        checked_count = sum(1 for cb in self.checkboxes.values() if cb.isChecked())
+        if checked_count > 1:
+            separate_btn = QPushButton("他の運転ダイヤから列車を分離")
+            separate_btn.clicked.connect(self._on_separate_train)
+            separate_btn.setProperty("class", "text_button")
+            layout.addWidget(separate_btn)
+
         buttons = QHBoxLayout()
         select_all_btn = QPushButton("全て選択")
         buttons.addWidget(select_all_btn)
@@ -185,10 +367,18 @@ class DiagramPicker(QDialog):
         buttons.addWidget(ok_btn)
         buttons.addWidget(cancel_btn)
         layout.addLayout(buttons)
-        
+
         select_all_btn.clicked.connect(self._on_select_all)
         ok_btn.clicked.connect(self._on_ok)
         cancel_btn.clicked.connect(self.reject)
+
+    def _on_separate_train(self):
+        dlg = SeparateTrainByDiagramDialog(
+            self, self.project, self.train_id, self.current_diagram_id, self.route_id, self.direction
+        )
+        if dlg.exec() == QDialog.Accepted:
+            self._set_modified()
+            self.accept()
 
     def _on_select_all(self):
         """すべてのチェックボックスを選択状態にする（ただし、無効化されているものは除く）"""
@@ -225,12 +415,12 @@ class DiagramPicker(QDialog):
             for did, cb in self.checkboxes.items():
                 if did == self.current_diagram_id:
                     continue # 現在のダイヤはスキップ
-                    
+
                 tbd = route.get("trains_by_diagram", {}).get(did, {})
                 d_trains, order = tbd.get(train_key), tbd.get(order_key)
                 if d_trains is None or order is None:
                     continue
-                
+
                 # チェック状態が変更されたか、または初期状態と異なるかを確認
                 if cb.isChecked() and tid not in d_trains:
                     # ダイヤへの追加: 列車ID以外のキーはNoneまたは空配列で初期化
@@ -267,7 +457,7 @@ class DiagramPicker(QDialog):
             # 逆引き用ダイヤIDリストをプロジェクト順でソート
             if "_diagram_ids" in m_train:
                 m_train["_diagram_ids"].sort(key=lambda x: self.project.diagrams_order.index(x) if x in self.project.diagrams_order else 999)
-        
+
         view = self.parent()
         if view and hasattr(view, "model"):
             model = view.model()
@@ -659,7 +849,7 @@ class TrackPicker(QDialog):
         layout.setContentsMargins(0, 0, 0, 0)
         self.list_widget = QListWidget(self)
         self.list_widget.setStyleSheet("border: 1px solid #dddddd;")
-        
+
         # 「設定しない」アイテムの追加
         none_item = QListWidgetItem("設定しない")
         none_item.setData(Qt.UserRole, None)
@@ -678,7 +868,7 @@ class TrackPicker(QDialog):
             if tid == current_track_id:
                 self.list_widget.setCurrentItem(item)
                 self.list_widget.scrollToItem(item)
-        
+
         self.list_widget.itemClicked.connect(self._on_item_clicked)
         layout.addWidget(self.list_widget)
         self.setFixedSize(150, min(300, self.list_widget.count() * 28 + 2))
@@ -716,14 +906,14 @@ class SubsequentTrainDialog(QDialog):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setStyleSheet("QScrollArea { border: none; }")
-        
+
         scroll_content = QWidget()
         self.scroll_layout = QVBoxLayout(scroll_content)
         self.scroll_layout.setAlignment(Qt.AlignTop)
-        
+
         # リストを初期表示
         self._refresh_list()
-        
+
         scroll.setWidget(scroll_content)
         main_layout.addWidget(scroll)
 
@@ -765,7 +955,7 @@ class SubsequentTrainDialog(QDialog):
 
         if "subsequent_trains" not in self.d_train or self.d_train["subsequent_trains"] is None:
             self.d_train["subsequent_trains"] = []
-        
+
         self.d_train["subsequent_trains"].append({
             "route_id": self.route_id,
             "direction": self.direction,
@@ -818,7 +1008,7 @@ class SubsequentTrainDialog(QDialog):
         btn_label.setAlignment(Qt.AlignCenter)
         btn_label.setAttribute(Qt.WA_TransparentForMouseEvents) # クリックを下のボタンに透過させる
         btn_layout.addWidget(btn_label)
-        
+
         train_btn.clicked.connect(lambda _, ix=idx, btn=train_btn: self._on_train_picker_clicked(ix, btn))
         layout.addWidget(train_btn)
 
@@ -869,13 +1059,13 @@ class SubsequentTrainDialog(QDialog):
         """列車選択ボタンが押されたら、候補リストを表示する"""
         subsequent_list = self.d_train.get("subsequent_trains", [])
         item = subsequent_list[index]
-        
+
         # 除外リストの作成: 編集中の列車自身 + 他のエントリで選択済みの列車
         excluded_ids = {self.d_train.get("train_id")}
         for i, other_item in enumerate(subsequent_list):
             if i != index and other_item.get("train_id"):
                 excluded_ids.add(other_item["train_id"])
-        
+
         # 編集対象の列車の終着時刻（最後に入力されている時刻）を取得
         min_dep_time = None
         stops = self.m_train.get("stops", [])
@@ -887,10 +1077,10 @@ class SubsequentTrainDialog(QDialog):
         picker = TrainPicker(button, self.project, self.diagram_id, 
                              item["route_id"], item["direction"], excluded_ids,
                              item.get("train_id"), min_departure_time=min_dep_time)
-        
+
         pos = button.mapToGlobal(button.rect().bottomLeft())
         picker.move(pos)
-        
+
         if picker.exec() == QDialog.Accepted:
             old_subs = copy.deepcopy(self.d_train.get("subsequent_trains", []))
             item["train_id"] = picker.selected_train_id
@@ -925,10 +1115,10 @@ class SubsequentTrainDialog(QDialog):
         route_id, direction, train_id = identifier.get("route_id"), identifier.get("direction"), identifier.get("train_id")
         if not all([route_id, direction, train_id]): 
             return "<font color='#888888'>列車を選択してください</font>"
-        
+
         route = self.project.routes.get(route_id)
         if not route: return "不明な運行系統"
-        
+
         train_key = "inbound_trains" if direction == "inbound" else "outbound_trains"
         # 表示情報はマスタ側から取得
         m_train = route.get(train_key, {}).get(train_id)
@@ -939,7 +1129,7 @@ class SubsequentTrainDialog(QDialog):
         tt_color = tt.get("main_color", "#333333") if tt else "#333333"
         tt_short = (tt.get("train_type_short_name") or tt.get("train_type_name") or "") if tt else ""
         tt_display = f"<font color='{tt_color}'>{tt_short}</font>"
-        
+
         # 始発駅と時刻
         first_stop = next((s for s in m_train.get("stops", []) if s.get("departure_time")), None)
         if first_stop:
@@ -1138,7 +1328,7 @@ def split_train_at_cell(parent, model, index):
             new_d_train = copy.deepcopy(orig_d_train)
             new_d_train["train_id"] = new_train_id
             new_d_train["to_be_saved"] = True
-            
+
             # オリジナルの列車データの連続する列車を削除してコピーの列車の識別情報を記載
             orig_d_train["subsequent_trains"] = [{
                 "route_id": route_id,
@@ -1146,7 +1336,7 @@ def split_train_at_cell(parent, model, index):
                 "train_id": new_train_id
             }]
             events_to_push.append(ChangeSubsequentTrainEvent(route_id, direction, train_id, did, old_orig_subs, orig_d_train["subsequent_trains"]))
-            
+
             # オリジナルの列車データのIDの直後にコピーの列車のIDを挿入
             if train_id in d_order_for_did:
                 idx = d_order_for_did.index(train_id)
@@ -1155,7 +1345,7 @@ def split_train_at_cell(parent, model, index):
             else:
                 d_order_for_did.append(new_train_id)
                 insert_idx = len(d_order_for_did) - 1
-                
+
             d_trains_for_did[new_train_id] = new_d_train
             events_to_push.append(AddTrainEvent(route_id, direction, new_train_id, did, insert_idx, new_d_train, new_m_train))
 
@@ -1975,11 +2165,42 @@ class AutoGenerateTrainNumberDialog(QDialog):
             "&nbsp;&nbsp;{cc0} : 始発時刻順に毎時0から付番される偶数のみのカウンター(2桁となるようゼロ埋め)<br>"
             "&nbsp;&nbsp;{cc1} : 始発時刻順に毎時1から付番される奇数のみのカウンター(2桁となるようゼロ埋め)<br>"
             "&nbsp;&nbsp;{cc2} : 始発時刻順に毎時2から付番される偶数のみのカウンター(2桁となるようゼロ埋め)<br>"
+            "&nbsp;&nbsp;{ti} : 各種別で始発時刻順に1から付番されるカウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{ti0} : 各種別で始発時刻順に0から付番される偶数カウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{ti1} : 各種別で始発時刻順に1から付番される奇数カウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{ti2} : 各種別で始発時刻順に2から付番される偶数カウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{tii} : 各種別で始発時刻順に1から付番されるカウンター(2桁にゼロ埋め)<br>"
+            "&nbsp;&nbsp;{tii0} : 各種別で始発時刻順に0から付番される偶数カウンター(2桁にゼロ埋め)<br>"
+            "&nbsp;&nbsp;{tii1} : 各種別で始発時刻順に1から付番される奇数カウンター(2桁にゼロ埋め)<br>"
+            "&nbsp;&nbsp;{tii2} : 各種別で始発時刻順に2から付番される偶数カウンター(2桁にゼロ埋め)<br>"
+            "&nbsp;&nbsp;{tc} : 各種別で始発時刻順に毎時1から付番されるカウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{tc0} : 各種別で始発時刻順に毎時0から付番される偶数カウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{tc1} : 各種別で始発時刻順に毎時1から付番される奇数カウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{tc2} : 各種別で始発時刻順に毎時2から付番される偶数カウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{tcc} : 各種別で始発時刻順に毎時1から付番されるカウンター(2桁にゼロ埋め)<br>"
+            "&nbsp;&nbsp;{tcc0} : 各種別で始発時刻順に毎時0から付番される偶数カウンター(2桁にゼロ埋め)<br>"
+            "&nbsp;&nbsp;{tcc1} : 各種別で始発時刻順に毎時1から付番される奇数カウンター(2桁にゼロ埋め)<br>"
+            "&nbsp;&nbsp;{tcc2} : 各種別で始発時刻順に毎時2から付番される偶数カウンター(2桁にゼロ埋め)<br>"
+            "&nbsp;&nbsp;{oi} : 各運用で始発時刻順に1から付番されるカウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{oi0} : 各運用で始発時刻順に0から付番される偶数カウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{oi1} : 各運用で始発時刻順に1から付番される奇数カウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{oi2} : 各運用で始発時刻順に2から付番される偶数カウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{oii} : 各運用で始発時刻順に1から付番されるカウンター(2桁にゼロ埋め)<br>"
+            "&nbsp;&nbsp;{oii0} : 各運用で始発時刻順に0から付番される偶数カウンター(2桁にゼロ埋め)<br>"
+            "&nbsp;&nbsp;{oii1} : 各運用で始発時刻順に1から付番される奇数カウンター(2桁にゼロ埋め)<br>"
+            "&nbsp;&nbsp;{oii2} : 各運用で始発時刻順に2から付番される偶数カウンター(2桁にゼロ埋め)<br>"
+            "&nbsp;&nbsp;{oc} : 各運用で始発時刻順に毎時1から付番されるカウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{oc0} : 各運用で始発時刻順に毎時0から付番される偶数カウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{oc1} : 各運用で始発時刻順に毎時1から付番される奇数カウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{oc2} : 各運用で始発時刻順に毎時2から付番される偶数カウンター(ゼロ埋めなし)<br>"
+            "&nbsp;&nbsp;{occ} : 各運用で始発時刻順に毎時1から付番されるカウンター(2桁にゼロ埋め)<br>"
+            "&nbsp;&nbsp;{occ0} : 各運用で始発時刻順に毎時0から付番される偶数カウンター(2桁にゼロ埋め)<br>"
+            "&nbsp;&nbsp;{occ1} : 各運用で始発時刻順に毎時1から付番される奇数カウンター(2桁にゼロ埋め)<br>"
+            "&nbsp;&nbsp;{occ2} : 各運用で始発時刻順に毎時2から付番される偶数カウンター(2桁にゼロ埋め)<br>"
             "&nbsp;&nbsp;{a} : 同じ列車番号が複数存在する場合、始発時刻順にaからアルファベットを付与"
         )
         desc_label = QLabel(desc_text)
-        desc_label.setProperty("class", "informational_text")
-        desc_label.setWordWrap(True)
+        desc_label.setProperty("class", "informational_text scroll_content")
         desc_label.setAlignment(Qt.AlignTop)
 
         desc_scroll = QScrollArea()
@@ -1988,7 +2209,6 @@ class AutoGenerateTrainNumberDialog(QDialog):
         desc_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         desc_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         desc_scroll.setFixedHeight(320)
-        desc_scroll.setProperty("class", "scroll_content")
         main_layout.addWidget(desc_scroll)
 
         main_layout.addStretch()
@@ -2072,6 +2292,19 @@ class AutoGenerateTrainNumberDialog(QDialog):
             n = (n // 26) - 1
         return res
 
+    def _assign_counter_fields(self, records, prefix: str):
+        """始発時刻順に並んだレコード群に対してカウンター変数を割り当てる"""
+        double_prefix = prefix + prefix[-1]
+        for idx, rec in enumerate(records):
+            rec[prefix] = str(idx + 1)
+            rec[f"{prefix}0"] = str(idx * 2)
+            rec[f"{prefix}1"] = str(idx * 2 + 1)
+            rec[f"{prefix}2"] = str(2 + idx * 2)
+            rec[double_prefix] = str(idx + 1).zfill(2)
+            rec[f"{double_prefix}0"] = str(idx * 2).zfill(2)
+            rec[f"{double_prefix}1"] = str(idx * 2 + 1).zfill(2)
+            rec[f"{double_prefix}2"] = str(2 + idx * 2).zfill(2)
+
     def _generate_for_direction(self, direction: str, pattern: str, target_type: str, overwrite: bool):
         route = self.project.routes.get(self.route_id, {})
         train_key = "inbound_trains" if direction == "inbound" else "outbound_trains"
@@ -2104,6 +2337,7 @@ class AutoGenerateTrainNumberDialog(QDialog):
                 continue
 
             dep_sec = self._get_first_departure_seconds(m_train)
+            g_val, o_val = self._get_operation_group_and_op(d_train)
             train_records.append({
                 "tid": tid,
                 "d_train": d_train,
@@ -2111,7 +2345,10 @@ class AutoGenerateTrainNumberDialog(QDialog):
                 "dep_sec": dep_sec if dep_sec is not None else float("inf"),
                 "first_stop": self._get_first_timed_stop(m_train),
                 "last_stop": self._get_last_timed_stop(m_train),
+                "tt_id": tt_id,
                 "tt_data": tt_data,
+                "g_val": g_val,
+                "o_val": o_val,
                 "current_num": current_num
             })
 
@@ -2119,33 +2356,36 @@ class AutoGenerateTrainNumberDialog(QDialog):
         train_records.sort(key=lambda r: r["dep_sec"])
 
         # カウンターの計算
-        for idx, rec in enumerate(train_records):
-            rec["i"] = str(idx + 1)
-            rec["i0"] = str(idx * 2)
-            rec["i1"] = str(idx * 2 + 1)
-            rec["i2"] = str(2 + idx * 2)
-            rec["ii"] = str(idx + 1).zfill(2)
-            rec["ii0"] = str(idx * 2).zfill(2)
-            rec["ii1"] = str(idx * 2 + 1).zfill(2)
-            rec["ii2"] = str(2 + idx * 2).zfill(2)
+        self._assign_counter_fields(train_records, "i")
 
-        # 毎時カウンターの計算
+        # 毎時・種別・運用番号カウンターの計算
         hourly_groups = {}
+        type_groups = {}
+        type_hourly_groups = {}
+        op_groups = {}
+        op_hourly_groups = {}
         for rec in train_records:
             sec = rec["dep_sec"]
             hour_bucket = (sec // 3600) if sec != float("inf") else -1
-            hourly_groups.setdefault(hour_bucket, []).append(rec)
+            tt_key = rec["tt_id"] or ""
+            op_key = rec["o_val"]
 
-        for bucket, recs in hourly_groups.items():
-            for idx, rec in enumerate(recs):
-                rec["c"] = str(idx + 1)
-                rec["c0"] = str(idx * 2)
-                rec["c1"] = str(idx * 2 + 1)
-                rec["c2"] = str(2 + idx * 2)
-                rec["cc"] = str(idx + 1).zfill(2)
-                rec["cc0"] = str(idx * 2).zfill(2)
-                rec["cc1"] = str(idx * 2 + 1).zfill(2)
-                rec["cc2"] = str(2 + idx * 2).zfill(2)
+            hourly_groups.setdefault(hour_bucket, []).append(rec)
+            type_groups.setdefault(tt_key, []).append(rec)
+            type_hourly_groups.setdefault((tt_key, hour_bucket), []).append(rec)
+            op_groups.setdefault(op_key, []).append(rec)
+            op_hourly_groups.setdefault((op_key, hour_bucket), []).append(rec)
+
+        for recs in hourly_groups.values():
+            self._assign_counter_fields(recs, "c")
+        for recs in type_groups.values():
+            self._assign_counter_fields(recs, "ti")
+        for recs in type_hourly_groups.values():
+            self._assign_counter_fields(recs, "tc")
+        for recs in op_groups.values():
+            self._assign_counter_fields(recs, "oi")
+        for recs in op_hourly_groups.values():
+            self._assign_counter_fields(recs, "oc")
 
         # 各列車の変数を解決して仮列車番号を生成
         for rec in train_records:
@@ -2164,7 +2404,8 @@ class AutoGenerateTrainNumberDialog(QDialog):
             nn_val = str(named_num).zfill(2) if named_num is not None else ""
 
             # {g}, {o}, {o-1}
-            g_val, o_val = self._get_operation_group_and_op(d_train)
+            g_val = rec["g_val"]
+            o_val = rec["o_val"]
             o_minus_1_val = self._decrement_operation_number(o_val)
 
             # {s}, {d}
@@ -2216,6 +2457,13 @@ class AutoGenerateTrainNumberDialog(QDialog):
                 "{cc1}": rec["cc1"],
                 "{cc2}": rec["cc2"],
             }
+            for prefix in ("ti", "tc", "oi", "oc"):
+                double_prefix = prefix + prefix[-1]
+                for suffix in ("", "0", "1", "2"):
+                    key = f"{prefix}{suffix}"
+                    double_key = f"{double_prefix}{suffix}"
+                    var_map[f"{{{key}}}"] = rec[key]
+                    var_map[f"{{{double_key}}}"] = rec[double_key]
 
             tokens = re.split(r"(\{[^{}]+\})", pattern)
             res_parts = []

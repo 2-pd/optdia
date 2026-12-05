@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Created with Inkscape (http://www.inkscape.org/) -->
+
+<svg
+   width="20"
+   height="20"
+   viewBox="0 0 5.291666 5.291666"
+   version="1.1"
+   id="svg1"
+   inkscape:version="1.4.4 (dcaf3e7d9e, 2026-05-05)"
+   sodipodi:docname="編集アイコン.svg"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg"
+   xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+   xmlns:cc="http://creativecommons.org/ns#">
+  <sodipodi:namedview
+     id="namedview1"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:document-units="px"
+     inkscape:zoom="25.6"
+     inkscape:cx="9.2773438"
+     inkscape:cy="11.796875"
+     inkscape:window-width="1920"
+     inkscape:window-height="1008"
+     inkscape:window-x="0"
+     inkscape:window-y="0"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="layer1" />
+  <defs
+     id="defs1">
+    <inkscape:path-effect
+       effect="fillet_chamfer"
+       id="path-effect2"
+       is_visible="true"
+       lpeversion="1"
+       nodesatellites_param="F,0,1,1,0,0.2645833,0,1 @ F,0,0,1,0,0,0,1 @ F,0,0,1,0,0,0,1 @ F,0,1,1,0,0.2645833,0,1 | F,0,0,1,0,0,0,1 @ F,0,0,1,0,0.2645833,0,1 @ F,0,0,1,0,0.2645833,0,1 @ F,0,0,1,0,0.2645833,0,1 @ F,0,0,1,0,0,0,1"
+       radius="1"
+       unit="px"
+       method="auto"
+       mode="F"
+       chamfer_steps="1"
+       flexible="false"
+       use_knot_distance="true"
+       apply_no_radius="true"
+       apply_with_radius="true"
+       only_selected="true"
+       hide_knots="false" />
+  </defs>
+  <g
+     inkscape:label="Layer 1"
+     inkscape:groupmode="layer"
+     id="layer1">
+    <g
+       id="g1"
+       transform="rotate(30,3.8978549,1.9229781)">
+      <rect
+         style="fill:#ffffff;fill-opacity:0;stroke:none;stroke-width:0.529167;paint-order:stroke markers fill"
+         id="rect1"
+         width="1.5874999"
+         height="5.8208327"
+         x="2.3812497"
+         y="0.26458338" />
+      <path
+         id="path1"
+         style="fill:#999999;fill-opacity:1;stroke:none;stroke-width:0.529167;paint-order:stroke markers fill"
+         d="m 1.8520831,0.34207809 0,0.5291666 h 1.5874998 l 0,-0.5291666 A 0.2645833,0.2645833 45 0 0 3.1749996,0.07749479 l -1.0583332,0 a 0.2645833,0.2645833 135 0 0 -0.2645833,0.2645833 z m 0,0.79374991 v 3.4395829 a 0.63876059,0.63876059 67.5 0 0 0.1870886,0.4516719 l 0.4195727,0.4195727 a 0.2645833,0.2645833 0 0 0 0.3741772,0 L 3.2524943,5.0270828 A 0.63876059,0.63876059 112.5 0 0 3.4395829,4.5754109 V 1.135828 Z"
+         inkscape:path-effect="#path-effect2"
+         inkscape:original-d="m 1.8520831,0.07749479 v 0.7937499 h 1.5874998 v -0.7937499 z m 0,1.05833321 V 4.8399942 L 2.645833,5.6337441 3.4395829,4.8399942 V 1.135828 Z"
+         sodipodi:nodetypes="ccccccccccc"
+         transform="translate(0.5291666,0.45167195)" />
+    </g>
+  </g>
+  <metadata
+     id="metadata1">
+    <rdf:RDF>
+      <cc:Work
+         rdf:about="">
+        <cc:license
+           rdf:resource="http://creativecommons.org/publicdomain/zero/1.0/" />
+      </cc:Work>
+      <cc:License
+         rdf:about="http://creativecommons.org/publicdomain/zero/1.0/">
+        <cc:permits
+           rdf:resource="http://creativecommons.org/ns#Reproduction" />
+        <cc:permits
+           rdf:resource="http://creativecommons.org/ns#Distribution" />
+        <cc:permits
+           rdf:resource="http://creativecommons.org/ns#DerivativeWorks" />
+      </cc:License>
+    </rdf:RDF>
+  </metadata>
+</svg>

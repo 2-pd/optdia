@@ -1,5 +1,5 @@
 #define MyAppName "OptDia"
-#define MyAppVersion "26.11-1"
+#define MyAppVersion "26.12-1"
 #define MyAppPublisher "Midari Create"
 #define MyAppURL "https://create.2pd.jp/apps/optdia/"
 #define MyAppExeName "optdia.exe"
@@ -37,6 +37,7 @@ OutputBaseFilename={#MyAppName}_v{#MyAppVersion}_Setup
 SetupIconFile={#WorkDir}\artworks\optdia_installer.ico
 SolidCompression=yes
 WizardStyle=modern
+WizardSmallImageFile={#WorkDir}\artworks\wizard_small_image.png
 
 [Languages]
 Name: "japanese"; MessagesFile: "compiler:Languages\Japanese.isl"

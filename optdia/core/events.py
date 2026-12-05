@@ -774,7 +774,7 @@ class ChangeTrainStopEvent(BaseTrainEvent):
         m_train = route.get(self.train_key, {}).get(self.train_id)
         if m_train:
             for i, s in enumerate(m_train.get("stops", [])):
-                if s.get("stop_idx") == self.stop_idx:
+                if s.get("stop_idx") == self.stop_idx or (s.get("stop_idx") is None and i == self.stop_idx):
                     m_train["stops"][i] = copy.deepcopy(self.old_stop)
                     if "_stop_map" in m_train:
                         m_train["_stop_map"][self.stop_idx] = m_train["stops"][i]
@@ -785,7 +785,7 @@ class ChangeTrainStopEvent(BaseTrainEvent):
         m_train = route.get(self.train_key, {}).get(self.train_id)
         if m_train:
             for i, s in enumerate(m_train.get("stops", [])):
-                if s.get("stop_idx") == self.stop_idx:
+                if s.get("stop_idx") == self.stop_idx or (s.get("stop_idx") is None and i == self.stop_idx):
                     m_train["stops"][i] = copy.deepcopy(self.new_stop)
                     if "_stop_map" in m_train:
                         m_train["_stop_map"][self.stop_idx] = m_train["stops"][i]

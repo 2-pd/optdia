@@ -1,9 +1,9 @@
 import copy
-from PySide6.QtWidgets import QGraphicsView, QMenu, QMessageBox, QGraphicsPathItem
+from PySide6.QtWidgets import QGraphicsView, QMenu, QMessageBox, QGraphicsPathItem, QToolTip
 from PySide6.QtCore import Qt, QRectF
 from PySide6.QtGui import QPainter, QWheelEvent
 from .scene import DiagramScene, DiagramHeaderScene, DiagramStationScene
-from .dialogs import AddTrainDialog, delete_train, OperationPickerDialog, AddShuntingOperationDialog, DeleteShuntingOperationDialog, delete_shunting_operations
+from .dialogs import AddTrainDialog, delete_train, OperationPickerDialog, AddShuntingOperationDialog, DeleteShuntingOperationDialog, delete_shunting_operations, EditShuntingOperationDialog, SetTrackAllocationDialog
 from previews.train_detail import TrainDetailPreviewDialog
 
 # 運行ダイヤグラムの上部ビュー（時刻ヘッダー）
@@ -48,17 +48,20 @@ class DiagramView(QGraphicsView):
         self.setAlignment(Qt.AlignLeft | Qt.AlignTop)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.setMouseTracking(True)
 
     def update_diagram(self, project, selected_target: str, route_id: str, diagram_id: str,
             filter_train_type_id: str = None,
             filter_train_type_ids: set = None,
             filter_operation_ids: set = None,
-            show_track_allocation_chart: bool = False):
+            show_track_allocation_chart: bool = False,
+            filter_direction: str = "both"):
         return self.scene.update_diagram(project, selected_target, route_id, diagram_id,
                 filter_train_type_id=filter_train_type_id,
                 filter_train_type_ids=filter_train_type_ids,
                 filter_operation_ids=filter_operation_ids,
-                show_track_allocation_chart=show_track_allocation_chart)
+                show_track_allocation_chart=show_track_allocation_chart,
+                filter_direction=filter_direction)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -84,11 +87,102 @@ class DiagramView(QGraphicsView):
             # Shiftが押されていないときは通常の上下スクロール
             super().wheelEvent(event)
 
+    def mouseMoveEvent(self, event):
+        super().mouseMoveEvent(event)
+        if not self.scene or not self.scene.project:
+            QToolTip.hideText()
+            return
+
+        scene_pos = self.mapToScene(event.pos())
+        project = self.scene.project
+        diagram_id = self.scene.diagram_id
+
+        # 1. 構内入換にホバーしているか判定
+        shunting_segs = self.scene.get_shunting_segments_at(scene_pos.x(), scene_pos.y(), tolerance=5.0)
+        if shunting_segs:
+            seg = shunting_segs[0]
+            st_obj = project.stations.get(seg.get("station_id"), {})
+            tracks = st_obj.get("tracks", {}) if isinstance(st_obj, dict) else {}
+            orig_id = seg.get("origin_track", "")
+            dest_id = seg.get("destination_track", "")
+            orig_name = tracks.get(orig_id, {}).get("track_name", orig_id) if isinstance(tracks, dict) else orig_id
+            dest_name = tracks.get(dest_id, {}).get("track_name", dest_id) if isinstance(tracks, dict) else dest_id
+            op_id = seg.get("operation_id")
+            diag_id = seg.get("diagram_id") or diagram_id
+            op_info = project.diagrams.get(diag_id, {}).get("operations", {}).get(op_id, {}) if diag_id and op_id else {}
+            op_num = op_info.get("operation_number", op_id or "")
+            note = seg.get("note", "")
+            tooltip_text = f"{orig_name}→{dest_name}\n{op_num}\n{note}"
+            QToolTip.showText(event.globalPos(), tooltip_text, self)
+            return
+
+        # 2. 列車のパスにホバーしているか判定
+        rect = QRectF(scene_pos.x() - 4.0, scene_pos.y() - 4.0, 8.0, 8.0)
+        items = [i for i in self.scene.items(rect) if isinstance(i, QGraphicsPathItem)]
+        if items:
+            train_data = self._find_train_by_path_items(items)
+            if train_data:
+                route_id = train_data.get("route_id")
+                direction = train_data.get("direction")
+                train_id = train_data.get("train_id")
+                route = project.routes.get(route_id, {})
+                train_key = "inbound_trains" if direction == "inbound" else "outbound_trains"
+                m_train = route.get(train_key, {}).get(train_id, {})
+                d_train = route.get("trains_by_diagram", {}).get(diagram_id, {}).get(train_key, {}).get(train_id, {})
+
+                train_number = m_train.get("train_number", "")
+                tt_id = m_train.get("train_type_id")
+                tt_short = project.train_types.get(tt_id, {}).get("train_type_short_name", "") if tt_id else ""
+                named_num = m_train.get("named_train_number")
+                named_str = f" {named_num}号" if named_num is not None else ""
+
+                op_nums = []
+                op_car_counts = []
+                operations = project.diagrams.get(diagram_id, {}).get("operations", {}) if diagram_id else {}
+                for op_entry in d_train.get("operations", []):
+                    op_id = op_entry.get("operation_id") if isinstance(op_entry, dict) else op_entry
+                    if not op_id:
+                        continue
+                    op_info = operations.get(op_id, {})
+                    op_nums.append(str(op_info.get("operation_number", op_id)))
+                    op_car_counts.append(op_info.get("car_count", 0) or 0)
+
+                op_nums_str = "+".join(op_nums)
+                car_count = d_train.get("car_count")
+                if car_count is None:
+                    car_count = sum(op_car_counts)
+                note = d_train.get("note") or m_train.get("note") or ""
+
+                tooltip_text = f"{train_number} ({tt_short}{named_str})\n{op_nums_str} {car_count}両\n{note}"
+                QToolTip.showText(event.globalPos(), tooltip_text, self)
+                return
+
+        QToolTip.hideText()
+
     def mouseDoubleClickEvent(self, event):
         super().mouseDoubleClickEvent(event)
         scene_pos = self.mapToScene(event.pos())
         rect = QRectF(scene_pos.x() - 4.0, scene_pos.y() - 4.0, 8.0, 8.0)
         items = [i for i in self.scene.items(rect) if isinstance(i, QGraphicsPathItem)]
+
+        # 発着番線占有表エリアの垂直線分(構内入換)をダブルクリックしたか判定
+        shunting_segs = self.scene.get_shunting_segments_at(scene_pos.x(), scene_pos.y(), tolerance=5.0)
+        if shunting_segs:
+            self._handle_edit_shunting_action(scene_pos, shunting_segs)
+            return
+
+        # 発着番線占有表エリアの水平線分・点線をダブルクリックしたか判定
+        track_segs = self.scene.get_track_allocation_segments_at(scene_pos.x(), scene_pos.y(), tolerance=5.0)
+        if track_segs:
+            self._handle_set_track_action(scene_pos, track_segs)
+            return
+
+        # 列車の途中停車駅における発着番線占有表の水平線分をダブルクリックしたか判定
+        train_track_seg = self.scene.get_train_track_segment_at(scene_pos.x(), scene_pos.y(), tolerance=5.0)
+        if train_track_seg:
+            self._handle_set_train_track_action(train_track_seg)
+            return
+
         if items:
             train_data = self._find_train_by_path_items(items)
             if train_data:
@@ -108,10 +202,13 @@ class DiagramView(QGraphicsView):
         if shunting_segs:
             # 駅構内入換の垂直パス上での専用コンテキストメニュー
             menu = QMenu(self)
+            edit_shunting_action = menu.addAction("この構内入換を編集")
             delete_shunting_action = menu.addAction("この構内入換を削除")
             add_train_action = menu.addAction("ここに列車を追加")
             selected_action = menu.exec(event.globalPos())
-            if selected_action == delete_shunting_action:
+            if selected_action == edit_shunting_action:
+                self._handle_edit_shunting_action(scene_pos, shunting_segs)
+            elif selected_action == delete_shunting_action:
                 self._handle_delete_shunting_action(scene_pos, shunting_segs)
             elif selected_action == add_train_action:
                 self._handle_add_train_action(scene_pos)
@@ -124,10 +221,13 @@ class DiagramView(QGraphicsView):
         if track_segs:
             # 発着番線占有表エリアでの専用コンテキストメニュー
             menu = QMenu(self)
+            set_track_action = menu.addAction("発着番線を設定")
             set_shunting_action = menu.addAction("ここに構内入換を設定")
             add_train_action = menu.addAction("ここに列車を追加")
             selected_action = menu.exec(event.globalPos())
-            if selected_action == set_shunting_action:
+            if selected_action == set_track_action:
+                self._handle_set_track_action(scene_pos, track_segs)
+            elif selected_action == set_shunting_action:
                 self._handle_add_shunting_action(scene_pos, track_segs)
             elif selected_action == add_train_action:
                 self._handle_add_train_action(scene_pos)
@@ -137,10 +237,12 @@ class DiagramView(QGraphicsView):
             # 列車のパスが存在する場合はパス上専用のコンテキストメニューを表示
             # クリック位置に最も近い列車を特定する
             train_data = self._find_train_by_path_items(items)
+            train_track_seg = self.scene.get_train_track_segment_at(scene_pos.x(), scene_pos.y(), tolerance=5.0)
             menu = QMenu(self)
             train_detail_action = menu.addAction("列車の詳細")
             edit_train_action = menu.addAction("この列車を時刻表で編集")
             set_operation_action = menu.addAction("この列車の運用番号を設定")
+            set_train_track_action = menu.addAction("発着番線を変更") if train_track_seg else None
             add_train_action = menu.addAction("ここに列車を追加")
             delete_train_action = menu.addAction("この列車を削除")
             selected_action = menu.exec(event.globalPos())
@@ -150,6 +252,8 @@ class DiagramView(QGraphicsView):
                 self._handle_edit_train_action(train_data)
             elif selected_action == set_operation_action and train_data is not None:
                 self._handle_set_operation_action(train_data)
+            elif set_train_track_action is not None and selected_action == set_train_track_action:
+                self._handle_set_train_track_action(train_track_seg)
             elif selected_action == add_train_action:
                 self._handle_add_train_action(scene_pos)
             elif selected_action == delete_train_action and train_data is not None:
@@ -307,6 +411,161 @@ class DiagramView(QGraphicsView):
                     main_win.timetable_model.direction
                 )
 
+    def _handle_edit_shunting_action(self, scene_pos, shunting_segs: list):
+        """
+        発着番線占有表エリアの垂直パス（入換パス）を右クリックして
+        「この構内入換を編集」を選択したとき、またはダブルクリックしたときの処理。
+        """
+        main_win = self.window()
+        project = getattr(main_win, "project", getattr(self.scene, "project", None))
+        diagram_id = getattr(self.scene, "diagram_id", None)
+        if not diagram_id and hasattr(main_win, "diagram_selector_combo"):
+            diagram_id = main_win.diagram_selector_combo.currentData()
+
+        if not project or not diagram_id:
+            return
+
+        history_manager = getattr(main_win, "history_manager", None)
+
+        scale_x = getattr(self.scene, "scale_x", 6.0)
+        diag_ops = project.diagrams.get(diagram_id, {}).get("operations", {})
+
+        # クリック位置に存在する入換パスに対応する shunting_operations を収集
+        seen_keys = set()
+        shunting_candidates = []  # list of (operation_id, shunting_index, shunting_entry)
+
+        for seg in shunting_segs:
+            op_id = seg.get("operation_id")
+            if not op_id:
+                continue
+            op_info = diag_ops.get(op_id)
+            if op_info is None:
+                continue
+
+            shunting_ops = op_info.get("shunting_operations", []) or []
+            seg_x = seg.get("x", 0)
+            seg_time_sec = (seg_x / scale_x) * 60.0
+
+            for idx, sh in enumerate(shunting_ops):
+                sh_time_str = sh.get("shunting_time", "")
+                sh_parts = sh_time_str.split(":")
+                try:
+                    sh_sec = int(sh_parts[0]) * 3600 + int(sh_parts[1]) * 60 + (int(sh_parts[2]) if len(sh_parts) > 2 else 0)
+                except (ValueError, IndexError):
+                    continue
+
+                if abs(sh_sec - seg_time_sec) <= 1.0:
+                    key = (op_id, idx)
+                    if key not in seen_keys:
+                        seen_keys.add(key)
+                        shunting_candidates.append((op_id, idx, sh))
+
+        if not shunting_candidates:
+            return
+
+        # 編集対象を1件に絞る（複数件の場合は最初の1件を対象とする）
+        op_id, sh_idx, sh_entry = shunting_candidates[0]
+
+        # ターゲットセグメントのシーン座標 (x, y1, y2) を特定する
+        target_seg_coords = None
+        for seg in shunting_segs:
+            if seg.get("operation_id") == op_id:
+                seg_x = seg.get("x", 0)
+                seg_time_sec = (seg_x / scale_x) * 60.0
+                sh_time_str = sh_entry.get("shunting_time", "")
+                sh_parts = sh_time_str.split(":")
+                try:
+                    sh_sec = int(sh_parts[0]) * 3600 + int(sh_parts[1]) * 60 + (int(sh_parts[2]) if len(sh_parts) > 2 else 0)
+                except (ValueError, IndexError):
+                    sh_sec = -1
+                if abs(sh_sec - seg_time_sec) <= 1.0:
+                    target_seg_coords = (seg.get("x", 0), seg.get("y1", 0), seg.get("y2", 0))
+                    break
+
+        # ターゲットと全く同じ位置 (x, y1, y2) の他セグメントから co_located_candidates を収集
+        co_located_candidates = []
+        if target_seg_coords is not None:
+            tx, ty1, ty2 = target_seg_coords
+            seen_co_keys = {(op_id, sh_idx)}
+            # シーン上の全入換セグメントを対象に完全一致判定
+            all_shunting_segs = getattr(self.scene, "shunting_segments", [])
+            for seg in all_shunting_segs:
+                sx = seg.get("x", 0)
+                sy1 = seg.get("y1", 0)
+                sy2 = seg.get("y2", 0)
+                if abs(sx - tx) < 0.01 and abs(sy1 - ty1) < 0.01 and abs(sy2 - ty2) < 0.01:
+                    co_op_id = seg.get("operation_id")
+                    if not co_op_id:
+                        continue
+                    co_op_info = diag_ops.get(co_op_id)
+                    if co_op_info is None:
+                        continue
+                    co_shunting_ops = co_op_info.get("shunting_operations", []) or []
+                    co_seg_time_sec = (sx / scale_x) * 60.0
+                    for co_idx, co_sh in enumerate(co_shunting_ops):
+                        co_sh_time_str = co_sh.get("shunting_time", "")
+                        co_sh_parts = co_sh_time_str.split(":")
+                        try:
+                            co_sh_sec = int(co_sh_parts[0]) * 3600 + int(co_sh_parts[1]) * 60 + (int(co_sh_parts[2]) if len(co_sh_parts) > 2 else 0)
+                        except (ValueError, IndexError):
+                            continue
+                        if abs(co_sh_sec - co_seg_time_sec) <= 1.0:
+                            key = (co_op_id, co_idx)
+                            if key not in seen_co_keys:
+                                seen_co_keys.add(key)
+                                co_located_candidates.append((co_op_id, co_idx, co_sh))
+
+        dlg = EditShuntingOperationDialog(
+            self,
+            project=project,
+            diagram_id=diagram_id,
+            operation_id=op_id,
+            shunting_index=sh_idx,
+            shunting_entry=sh_entry,
+            history_manager=history_manager,
+            co_located_entries=co_located_candidates,
+        )
+
+        if dlg.exec():
+            if hasattr(main_win, "set_modified"):
+                main_win.set_modified(True)
+            if hasattr(main_win, "_update_diagram_view"):
+                main_win._update_diagram_view()
+
+    def _handle_set_train_track_action(self, train_track_seg: dict):
+        """
+        列車の途中停車駅における発着番線占有表の水平線分を右クリックして
+        「発着番線を変更」を選択、またはダブルクリックしたときの処理。
+        """
+        main_win = self.window()
+        project = getattr(main_win, "project", getattr(self.scene, "project", None))
+        diagram_id = getattr(self.scene, "diagram_id", None)
+        if not diagram_id and hasattr(main_win, "diagram_selector_combo"):
+            diagram_id = main_win.diagram_selector_combo.currentData()
+
+        if not project or not diagram_id:
+            return
+
+        station_id = train_track_seg.get("station_id")
+        if not station_id:
+            return
+
+        history_manager = getattr(main_win, "history_manager", None)
+
+        dlg = SetTrackAllocationDialog(
+            self,
+            project=project,
+            diagram_id=diagram_id,
+            station_id=station_id,
+            history_manager=history_manager,
+            train_track_seg=train_track_seg,
+        )
+        if dlg.exec():
+            if hasattr(main_win, "set_modified"):
+                main_win.set_modified(True)
+            if hasattr(main_win, "_update_diagram_view"):
+                main_win._update_diagram_view()
+
     def _handle_delete_shunting_action(self, scene_pos, shunting_segs: list):
         """
         発着番線占有表エリアの垂直パス（入換パス）を右クリックして
@@ -393,6 +652,74 @@ class DiagramView(QGraphicsView):
         if hasattr(main_win, "_update_diagram_view"):
             main_win._update_diagram_view()
 
+    def _handle_set_track_action(self, scene_pos, track_segs: list):
+        """
+        発着番線占有表エリアの水平線分または点線を右クリックして
+        「発着番線を設定」を選択、またはダブルクリックしたときの処理。
+        """
+        main_win = self.window()
+        project = getattr(main_win, "project", getattr(self.scene, "project", None))
+        diagram_id = getattr(self.scene, "diagram_id", None)
+        if not diagram_id and hasattr(main_win, "diagram_selector_combo"):
+            diagram_id = main_win.diagram_selector_combo.currentData()
+
+        if not project or not diagram_id:
+            return
+
+        station_id = track_segs[0].get("station_id") if track_segs else None
+        if not station_id:
+            return
+
+        history_manager = getattr(main_win, "history_manager", None)
+
+        dlg = SetTrackAllocationDialog(
+            self,
+            project=project,
+            diagram_id=diagram_id,
+            station_id=station_id,
+            track_segs=track_segs,
+            history_manager=history_manager,
+        )
+        if dlg.exec():
+            if hasattr(main_win, "set_modified"):
+                main_win.set_modified(True)
+            if hasattr(main_win, "_update_diagram_view"):
+                main_win._update_diagram_view()
+
+    def _handle_set_train_track_action(self, train_track_seg: dict):
+        """
+        列車の途中停車駅における発着番線占有表の水平線分を右クリックして
+        「発着番線を変更」を選択、またはダブルクリックしたときの処理。
+        """
+        main_win = self.window()
+        project = getattr(main_win, "project", getattr(self.scene, "project", None))
+        diagram_id = getattr(self.scene, "diagram_id", None)
+        if not diagram_id and hasattr(main_win, "diagram_selector_combo"):
+            diagram_id = main_win.diagram_selector_combo.currentData()
+
+        if not project or not diagram_id:
+            return
+
+        station_id = train_track_seg.get("station_id")
+        if not station_id:
+            return
+
+        history_manager = getattr(main_win, "history_manager", None)
+
+        dlg = SetTrackAllocationDialog(
+            self,
+            project=project,
+            diagram_id=diagram_id,
+            station_id=station_id,
+            history_manager=history_manager,
+            train_track_seg=train_track_seg,
+        )
+        if dlg.exec():
+            if hasattr(main_win, "set_modified"):
+                main_win.set_modified(True)
+            if hasattr(main_win, "_update_diagram_view"):
+                main_win._update_diagram_view()
+
     def _handle_add_shunting_action(self, scene_pos, track_segs: list):
         """
         発着番線占有表エリアの水平線分または点線を右クリックして
@@ -443,6 +770,40 @@ class DiagramView(QGraphicsView):
             default_dest_track=default_dest_track,
         )
 
+        if dlg.exec():
+            if hasattr(main_win, "set_modified"):
+                main_win.set_modified(True)
+            if hasattr(main_win, "_update_diagram_view"):
+                main_win._update_diagram_view()
+
+    def _handle_set_train_track_action(self, train_track_seg: dict):
+        """
+        列車の途中停車駅における発着番線占有表の水平線分を右クリックして
+        「発着番線を変更」を選択、またはダブルクリックしたときの処理。
+        """
+        main_win = self.window()
+        project = getattr(main_win, "project", getattr(self.scene, "project", None))
+        diagram_id = getattr(self.scene, "diagram_id", None)
+        if not diagram_id and hasattr(main_win, "diagram_selector_combo"):
+            diagram_id = main_win.diagram_selector_combo.currentData()
+
+        if not project or not diagram_id:
+            return
+
+        station_id = train_track_seg.get("station_id")
+        if not station_id:
+            return
+
+        history_manager = getattr(main_win, "history_manager", None)
+
+        dlg = SetTrackAllocationDialog(
+            self,
+            project=project,
+            diagram_id=diagram_id,
+            station_id=station_id,
+            history_manager=history_manager,
+            train_track_seg=train_track_seg,
+        )
         if dlg.exec():
             if hasattr(main_win, "set_modified"):
                 main_win.set_modified(True)
