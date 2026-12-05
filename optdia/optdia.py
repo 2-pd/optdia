@@ -21,7 +21,7 @@ from version import APP_NAME, __version__, MANUAL_URL
 from core.project import OptDiaProject, load_project, SchemaVersionError
 from core.history_manager import HistoryManager
 from core.settings import AppSettings
-from common.widgets import HoverPopupLabel, HoverPopupWindow
+from common.widgets import FadeToolButton, HoverPopupLabel, HoverPopupWindow
 from dialogs.route import AddRouteDialog, SelectSegmentDialog, SplitSegmentDialog, RouteEditorDialog
 from dialogs.diagram import AddDiagramDialog, DiagramEditorDialog
 from dialogs.line_station import LineStationEditorDialog
@@ -92,6 +92,7 @@ class MainWindow(QMainWindow):
         self.btn_lines.setIconSize(QSize(30, 30))
         self.btn_lines.clicked.connect(self._on_edit_lines_stations)
         self.btn_lines.setProperty("class", "sidebar_button")
+        self.btn_lines.setCursor(Qt.PointingHandCursor)
         self.btn_lines.setToolTip("路線情報と駅情報の編集")
         sidebar_layout.addWidget(self.btn_lines)
 
@@ -102,6 +103,7 @@ class MainWindow(QMainWindow):
         self.btn_types.setIconSize(QSize(30, 30))
         self.btn_types.clicked.connect(self._on_edit_train_types)
         self.btn_types.setProperty("class", "sidebar_button")
+        self.btn_types.setCursor(Qt.PointingHandCursor)
         self.btn_types.setToolTip("列車種別情報の編集")
         sidebar_layout.addWidget(self.btn_types)
 
@@ -119,6 +121,7 @@ class MainWindow(QMainWindow):
         self.btn_edit_routes.setIcon(QIcon(':/assets/edit.png'))
         self.btn_edit_routes.setIconSize(QSize(20, 20))
         self.btn_edit_routes.setProperty("class", "borderless_button")
+        self.btn_edit_routes.setCursor(Qt.PointingHandCursor)
         self.btn_edit_routes.setToolTip("運行系統の編集")
         self.btn_edit_routes.clicked.connect(self._on_edit_routes)
         route_header_layout.addWidget(self.btn_edit_routes)
@@ -151,6 +154,7 @@ class MainWindow(QMainWindow):
         self.btn_edit_diagrams.setIcon(QIcon(':/assets/edit.png'))
         self.btn_edit_diagrams.setIconSize(QSize(20, 20))
         self.btn_edit_diagrams.setProperty("class", "borderless_button")
+        self.btn_edit_diagrams.setCursor(Qt.PointingHandCursor)
         self.btn_edit_diagrams.setToolTip("ダイヤの編集")
         self.btn_edit_diagrams.clicked.connect(self._on_edit_diagrams)
         diagram_header_layout.addWidget(self.btn_edit_diagrams)
@@ -232,21 +236,19 @@ class MainWindow(QMainWindow):
         redo_pixmap = undo_pixmap.transformed(flip_h_transform)
         redo_icon = QIcon(redo_pixmap) # やり直しボタン用のアイコン
 
-        self.btn_undo = QPushButton()
+        self.btn_undo = FadeToolButton()
         self.btn_undo.setIcon(undo_icon)
         self.btn_undo.setFixedWidth(30)
         self.btn_undo.setFixedHeight(30)
-        self.btn_undo.setProperty("class", "borderless_button")
         self.btn_undo.clicked.connect(self._on_undo)
         self.btn_undo.setToolTip("元に戻す")
         timetable_search_layout.addWidget(self.btn_undo)
         self.btn_undo.setEnabled(False)
 
-        self.btn_redo = QPushButton()
+        self.btn_redo = FadeToolButton()
         self.btn_redo.setIcon(redo_icon)
         self.btn_redo.setFixedWidth(30)
         self.btn_redo.setFixedHeight(30)
-        self.btn_redo.setProperty("class", "borderless_button")
         self.btn_redo.clicked.connect(self._on_redo)
         self.btn_redo.setToolTip("やり直し")
         timetable_search_layout.addWidget(self.btn_redo)
@@ -259,6 +261,7 @@ class MainWindow(QMainWindow):
         self.train_search_edit.setPlaceholderText("列車番号を検索")
         self.train_search_edit.setFixedWidth(160)
         self.train_search_edit.setFixedHeight(30)
+        self.train_search_edit.setClearButtonEnabled(True)
         self.train_search_edit.textChanged.connect(self._on_train_search_text_changed)
         timetable_search_layout.addWidget(self.train_search_edit)
 
@@ -275,22 +278,20 @@ class MainWindow(QMainWindow):
         right_icon = QIcon(right_pixmap) # 右移動ボタン用のアイコン
 
         # 右移動ボタン
-        self.btn_search_prev = QPushButton()
+        self.btn_search_prev = FadeToolButton(disabled_opacity=0, active_tooltip="前の検索結果")
         self.btn_search_prev.setIcon(right_icon)
-        self.btn_search_prev.setFixedWidth(30)
+        self.btn_search_prev.setFixedWidth(25)
         self.btn_search_prev.setFixedHeight(30)
         self.btn_search_prev.setProperty("class", "borderless_button")
-        self.btn_search_prev.setToolTip("前の検索結果")
         self.btn_search_prev.clicked.connect(self._on_search_prev_clicked)
         timetable_search_layout.addWidget(self.btn_search_prev)
 
         # 左移動ボタン
-        self.btn_search_next = QPushButton()
+        self.btn_search_next = FadeToolButton(disabled_opacity=0, active_tooltip="次の検索結果")
         self.btn_search_next.setIcon(left_icon)
-        self.btn_search_next.setFixedWidth(30)
+        self.btn_search_next.setFixedWidth(25)
         self.btn_search_next.setFixedHeight(30)
         self.btn_search_next.setProperty("class", "borderless_button")
-        self.btn_search_next.setToolTip("次の検索結果")
         self.btn_search_next.clicked.connect(self._on_search_next_clicked)
         timetable_search_layout.addWidget(self.btn_search_next)
 
@@ -326,9 +327,28 @@ class MainWindow(QMainWindow):
         self.btn_edit_operations.setIcon(QIcon(':/assets/edit.png'))
         self.btn_edit_operations.setIconSize(QSize(20, 20))
         self.btn_edit_operations.setProperty("class", "borderless_button")
+        self.btn_edit_operations.setCursor(Qt.PointingHandCursor)
         self.btn_edit_operations.setToolTip("運用グループの編集")
         self.btn_edit_operations.clicked.connect(self._on_edit_operations_clicked)
         op_control_layout.addWidget(self.btn_edit_operations)
+
+        self.btn_op_undo = FadeToolButton()
+        self.btn_op_undo.setIcon(undo_icon)
+        self.btn_op_undo.setFixedWidth(30)
+        self.btn_op_undo.setFixedHeight(30)
+        self.btn_op_undo.clicked.connect(self._on_undo)
+        self.btn_op_undo.setToolTip("元に戻す")
+        self.btn_op_undo.setEnabled(False)
+        op_control_layout.addWidget(self.btn_op_undo)
+
+        self.btn_op_redo = FadeToolButton()
+        self.btn_op_redo.setIcon(redo_icon)
+        self.btn_op_redo.setFixedWidth(30)
+        self.btn_op_redo.setFixedHeight(30)
+        self.btn_op_redo.clicked.connect(self._on_redo)
+        self.btn_op_redo.setToolTip("やり直し")
+        self.btn_op_redo.setEnabled(False)
+        op_control_layout.addWidget(self.btn_op_redo)
 
         op_control_layout.addStretch(1)
 
@@ -344,6 +364,7 @@ class MainWindow(QMainWindow):
         self.op_search_edit.setPlaceholderText("運番・列番を検索")
         self.op_search_edit.setFixedWidth(160)
         self.op_search_edit.setFixedHeight(30)
+        self.op_search_edit.setClearButtonEnabled(True)
         self.op_search_edit.textChanged.connect(self._on_op_search_text_changed)
         op_control_layout.addWidget(self.op_search_edit)
 
@@ -354,23 +375,21 @@ class MainWindow(QMainWindow):
         op_control_layout.addWidget(self.op_search_label)
 
         # 右移動ボタン (左右反転アイコン)
-        self.btn_op_search_prev = QPushButton()
+        self.btn_op_search_prev = FadeToolButton(disabled_opacity=0, active_tooltip="前の検索結果")
         self.btn_op_search_prev.setIcon(right_icon)
-        self.btn_op_search_prev.setFixedWidth(30)
+        self.btn_op_search_prev.setFixedWidth(25)
         self.btn_op_search_prev.setFixedHeight(30)
         self.btn_op_search_prev.setProperty("class", "borderless_button")
-        self.btn_op_search_prev.setToolTip("前の検索結果")
         self.btn_op_search_prev.clicked.connect(self._on_op_search_prev_clicked)
         self.btn_op_search_prev.setEnabled(False)
         op_control_layout.addWidget(self.btn_op_search_prev)
 
         # 左移動ボタン
-        self.btn_op_search_next = QPushButton()
+        self.btn_op_search_next = FadeToolButton(disabled_opacity=0, active_tooltip="次の検索結果")
         self.btn_op_search_next.setIcon(left_icon)
-        self.btn_op_search_next.setFixedWidth(30)
+        self.btn_op_search_next.setFixedWidth(25)
         self.btn_op_search_next.setFixedHeight(30)
         self.btn_op_search_next.setProperty("class", "borderless_button")
-        self.btn_op_search_next.setToolTip("次の検索結果")
         self.btn_op_search_next.clicked.connect(self._on_op_search_next_clicked)
         self.btn_op_search_next.setEnabled(False)
         op_control_layout.addWidget(self.btn_op_search_next)
@@ -480,6 +499,24 @@ class MainWindow(QMainWindow):
         diagram_header_layout.addWidget(self.lbl_diagram_filter)
         self._init_diagram_filter_popup()
 
+        self.btn_diag_undo = FadeToolButton()
+        self.btn_diag_undo.setIcon(undo_icon)
+        self.btn_diag_undo.setFixedWidth(30)
+        self.btn_diag_undo.setFixedHeight(30)
+        self.btn_diag_undo.clicked.connect(self._on_undo)
+        self.btn_diag_undo.setToolTip("元に戻す")
+        self.btn_diag_undo.setEnabled(False)
+        diagram_header_layout.addWidget(self.btn_diag_undo)
+
+        self.btn_diag_redo = FadeToolButton()
+        self.btn_diag_redo.setIcon(redo_icon)
+        self.btn_diag_redo.setFixedWidth(30)
+        self.btn_diag_redo.setFixedHeight(30)
+        self.btn_diag_redo.clicked.connect(self._on_redo)
+        self.btn_diag_redo.setToolTip("やり直し")
+        self.btn_diag_redo.setEnabled(False)
+        diagram_header_layout.addWidget(self.btn_diag_redo)
+
         diagram_header_layout.addStretch(1)
 
         # 「表示設定」ラベルとホバーポップアップウィジェット
@@ -494,6 +531,7 @@ class MainWindow(QMainWindow):
         self.diag_search_edit.setPlaceholderText("列車番号を検索")
         self.diag_search_edit.setFixedWidth(160)
         self.diag_search_edit.setFixedHeight(30)
+        self.diag_search_edit.setClearButtonEnabled(True)
         self.diag_search_edit.textChanged.connect(self._on_diag_search_text_changed)
         diagram_header_layout.addWidget(self.diag_search_edit)
 
@@ -504,21 +542,19 @@ class MainWindow(QMainWindow):
         diagram_header_layout.addWidget(self.diag_search_label)
 
         # 右移動ボタン (左右反転アイコン)
-        self.btn_diag_search_prev = QPushButton()
+        self.btn_diag_search_prev = FadeToolButton(disabled_opacity=0, active_tooltip="前の検索結果")
         self.btn_diag_search_prev.setIcon(right_icon)
-        self.btn_diag_search_prev.setFixedWidth(30)
+        self.btn_diag_search_prev.setFixedWidth(25)
         self.btn_diag_search_prev.setFixedHeight(30)
         self.btn_diag_search_prev.setProperty("class", "borderless_button")
-        self.btn_diag_search_prev.setToolTip("前の検索結果")
         self.btn_diag_search_prev.clicked.connect(self._on_diag_search_prev_clicked)
         diagram_header_layout.addWidget(self.btn_diag_search_prev)
 
         # 左移動ボタン
-        self.btn_diag_search_next = QPushButton()
+        self.btn_diag_search_next = FadeToolButton(disabled_opacity=0, active_tooltip="次の検索結果")
         self.btn_diag_search_next.setIcon(left_icon)
-        self.btn_diag_search_next.setFixedWidth(30)
+        self.btn_diag_search_next.setFixedWidth(25)
         self.btn_diag_search_next.setFixedHeight(30)
-        self.btn_diag_search_next.setToolTip("次の検索結果")
         self.btn_diag_search_next.setProperty("class", "borderless_button")
         self.btn_diag_search_next.clicked.connect(self._on_diag_search_next_clicked)
         diagram_header_layout.addWidget(self.btn_diag_search_next)
@@ -791,10 +827,14 @@ class MainWindow(QMainWindow):
         about_action.triggered.connect(self._on_about)
 
     def _update_undo_redo_actions(self):
-        self.undo_action.setEnabled(self.history_manager.can_undo())
-        self.redo_action.setEnabled(self.history_manager.can_redo())
-        self.btn_undo.setEnabled(self.history_manager.can_undo())
-        self.btn_redo.setEnabled(self.history_manager.can_redo())
+        can_undo = self.history_manager.can_undo()
+        can_redo = self.history_manager.can_redo()
+        self.undo_action.setEnabled(can_undo)
+        self.redo_action.setEnabled(can_redo)
+        for btn in (self.btn_undo, self.btn_op_undo, self.btn_diag_undo):
+            btn.setEnabled(can_undo)
+        for btn in (self.btn_redo, self.btn_op_redo, self.btn_diag_redo):
+            btn.setEnabled(can_redo)
 
     def _on_undo(self):
         if self.history_manager.undo(self.project):
@@ -1568,6 +1608,10 @@ class MainWindow(QMainWindow):
 
         self.filter_button_group.idToggled.connect(self._on_filter_target_radio_toggled)
 
+        self.radio_filter_all.setCursor(Qt.PointingHandCursor)
+        self.radio_filter_type.setCursor(Qt.PointingHandCursor)
+        self.radio_filter_operation.setCursor(Qt.PointingHandCursor)
+
         frame_layout.addWidget(self.radio_filter_all)
         frame_layout.addWidget(self.radio_filter_type)
         frame_layout.addWidget(self.radio_filter_operation)
@@ -1781,7 +1825,7 @@ class MainWindow(QMainWindow):
 
             cb = QCheckBox(display_text)
             cb.setFixedHeight(24)
-            cb.setStyleSheet("font-size: 13px;")
+            cb.setCursor(Qt.PointingHandCursor)
             # 以前の状態があれば復元、なければFalse（デフォルトでチェックなし）
             is_checked = prev_states.get(ttid, False)
             cb.setChecked(is_checked)

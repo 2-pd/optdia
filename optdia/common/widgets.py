@@ -1,11 +1,43 @@
-from PySide6.QtCore import Qt, Signal, QTimer, QPoint, QRect
+from PySide6.QtCore import Qt, Signal, QTimer, QPoint, QRect, QEvent
 from PySide6.QtGui import QColor, QPainter, QPen, QPixmap, QIcon, QTransform, QFont, QCursor
 from PySide6.QtWidgets import (
-    QWidget, QLabel, QPushButton, QVBoxLayout, QHBoxLayout,
-    QFrame, QColorDialog, QToolTip, QComboBox
+    QWidget, QLabel, QPushButton, QToolButton, QVBoxLayout, QHBoxLayout,
+    QFrame, QColorDialog, QToolTip, QComboBox, QGraphicsOpacityEffect
 )
 from core.settings import AppSettings
 from common.gui_utils import create_color_square_pixmap
+
+
+# 無効化時に色が薄くなるツールボタン
+class FadeToolButton(QToolButton):
+    def __init__(self, parent=None, disabled_opacity=0.4, active_tooltip=""):
+        super().__init__(parent)
+        self.disabled_opacity = disabled_opacity
+        self._active_tooltip = active_tooltip
+
+        self._opacity_effect = QGraphicsOpacityEffect(self)
+        self._opacity_effect.setOpacity(1.0)
+        self.setGraphicsEffect(self._opacity_effect)
+        self._update_enabled_state()
+
+    def _update_enabled_state(self):
+        enabled = self.isEnabled()
+        opacity = 1.0 if enabled else self.disabled_opacity
+        self._opacity_effect.setOpacity(opacity)
+        if enabled:
+            self.setCursor(Qt.PointingHandCursor)
+            if self._active_tooltip:
+                self.setToolTip(self._active_tooltip)
+        else:
+            self.unsetCursor()
+            if self._active_tooltip:
+                self.setToolTip("")
+
+    def changeEvent(self, event: QEvent):
+        super().changeEvent(event)
+        # 有効・無効状態が変化したときに自動で透明度等を切り替える
+        if event.type() == QEvent.Type.EnabledChange:
+            self._update_enabled_state()
 
 
 # クリック可能なカラーラベル
@@ -317,7 +349,7 @@ class AccordionWidget(QWidget):
         self._is_expanded = expanded
         self.content_widget.setVisible(self._is_expanded)
         self.toggled.emit(self._is_expanded)
-        
+
         if expanded:
             self.header_button.setIcon(self.flipped_accordion_icon)
         else:

@@ -29,29 +29,29 @@ class TrainPicker(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(5, 5, 5, 5)
         layout.setSpacing(2)
-        
+
         self.search_edit = QLineEdit()
         self.search_edit.setPlaceholderText("列車番号で検索...")
         self.search_edit.textChanged.connect(self._on_search_text_changed)
         layout.addWidget(self.search_edit)
-        
+
         self.list_widget = QListWidget(self)
         self.list_widget.setStyleSheet("border: 1px solid #dddddd;")
         self.list_widget.setItemDelegate(HtmlDelegate(self))
-        
+
         route = project.routes.get(route_id, {})
         tbd = route.get("trains_by_diagram", {}).get(diagram_id, {})
         train_key = "inbound_trains" if direction == "inbound" else "outbound_trains"
         order_key = train_key + "_order"
-        
+
         d_trains = tbd.get(train_key, {})
         m_trains = route.get(train_key, {})
         order = tbd.get(order_key, [])
-        
+
         for tid in order:
             if tid in excluded_ids:
                 continue
-            
+
             d_train = d_trains[tid]
             m_train = m_trains[tid]
             if not d_train.get("to_be_saved"):
@@ -70,7 +70,7 @@ class TrainPicker(QDialog):
 
             tt_short = (tt.get("train_type_short_name") or tt.get("train_type_name") or "") if tt else ""
             tt_display = f"<font color='{tt_color}'>{tt_short}</font>"
-            
+
             if first_stop:
                 seid = first_stop.get("station_entry_id")
                 sid = getattr(project, "station_entry_to_station_id", {}).get(seid, first_stop.get("station_id"))
@@ -80,17 +80,17 @@ class TrainPicker(QDialog):
             else:
                 display_text = f"{num} {tt_display}"
                 search_text = f"{num} {tt_short}"
-                
+
             item = QListWidgetItem(display_text)
             item.setData(Qt.UserRole, tid)
             item.setData(Qt.UserRole + 1, search_text.lower())
             self.list_widget.addItem(item)
-            
+
             # 現在設定されている列車がある場合はハイライトし、スクロールする
             if tid == current_train_id:
                 self.list_widget.setCurrentItem(item)
                 self.list_widget.scrollToItem(item)
-            
+
         self.list_widget.itemClicked.connect(self._on_item_clicked)
         layout.addWidget(self.list_widget)
 
@@ -100,7 +100,7 @@ class TrainPicker(QDialog):
             info_label.setProperty("class", "informational_text")
             info_label.setWordWrap(True)
             layout.addWidget(info_label)
-        
+
         # 呼び出し元のボタンの幅に合わせる
         self.setFixedWidth(parent.width() if parent else 300)
         self.setFixedHeight(240 if min_departure_time else 220)
@@ -306,29 +306,29 @@ class DiagramPicker(QDialog):
         self.current_diagram_id = current_diagram_id
         self.route_id = route_id
         self.direction = direction
-        
+
         self._initial_checkbox_states = {} # 初期チェック状態を保持
         self.setWindowTitle("運転ダイヤの選択")
         self.setFixedSize(320, 480)
-        
+
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("この列車が運転されるダイヤを選択してください:"))
-        
+
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setStyleSheet("QScrollArea { border: none; }")
         scroll_content = QWidget()
         self.scroll_layout = QVBoxLayout(scroll_content)
         self.scroll_layout.setAlignment(Qt.AlignTop)
-        
+
         self.checkboxes = {} # diagram_id -> QCheckBox
-        
+
         # 現在の方面のマスタ列車情報を取得して、既に割り当てられているダイヤを特定
         route = project.routes.get(route_id)
         train_key = "inbound_trains" if direction == "inbound" else "outbound_trains"
         m_train = route.get(train_key, {}).get(self.train_id, {})
         active_diagram_ids = m_train.get("_diagram_ids", [])
-        
+
         # プロジェクトのダイヤ定義順にチェックボックスを並べる
         for did in project.diagrams_order:
             diag = project.diagrams[did]
@@ -336,17 +336,17 @@ class DiagramPicker(QDialog):
             cb = QCheckBox(diag.get("diagram_name", did))
             if did in active_diagram_ids:
                 cb.setChecked(True)
-            
+
             # 現在表示中のダイヤは解除不可
             if did == current_diagram_id:
                 cb.setEnabled(False)
                 cb.setChecked(True)
             self._initial_checkbox_states[did] = cb.isChecked() # 初期状態を記録
             cb.setStyleSheet(f"QCheckBox {{ font-size: 14px; background-color: {bg_color}; }}")
-            
+
             self.checkboxes[did] = cb
             self.scroll_layout.addWidget(cb)
-            
+
         scroll.setWidget(scroll_content)
         layout.addWidget(scroll)
 
@@ -356,7 +356,7 @@ class DiagramPicker(QDialog):
             separate_btn.clicked.connect(self._on_separate_train)
             separate_btn.setProperty("class", "text_button")
             layout.addWidget(separate_btn)
-        
+
         buttons = QHBoxLayout()
         select_all_btn = QPushButton("全て選択")
         buttons.addWidget(select_all_btn)
@@ -367,7 +367,7 @@ class DiagramPicker(QDialog):
         buttons.addWidget(ok_btn)
         buttons.addWidget(cancel_btn)
         layout.addLayout(buttons)
-        
+
         select_all_btn.clicked.connect(self._on_select_all)
         ok_btn.clicked.connect(self._on_ok)
         cancel_btn.clicked.connect(self.reject)
@@ -415,12 +415,12 @@ class DiagramPicker(QDialog):
             for did, cb in self.checkboxes.items():
                 if did == self.current_diagram_id:
                     continue # 現在のダイヤはスキップ
-                    
+
                 tbd = route.get("trains_by_diagram", {}).get(did, {})
                 d_trains, order = tbd.get(train_key), tbd.get(order_key)
                 if d_trains is None or order is None:
                     continue
-                
+
                 # チェック状態が変更されたか、または初期状態と異なるかを確認
                 if cb.isChecked() and tid not in d_trains:
                     # ダイヤへの追加: 列車ID以外のキーはNoneまたは空配列で初期化
@@ -457,7 +457,7 @@ class DiagramPicker(QDialog):
             # 逆引き用ダイヤIDリストをプロジェクト順でソート
             if "_diagram_ids" in m_train:
                 m_train["_diagram_ids"].sort(key=lambda x: self.project.diagrams_order.index(x) if x in self.project.diagrams_order else 999)
-        
+
         view = self.parent()
         if view and hasattr(view, "model"):
             model = view.model()
@@ -849,7 +849,7 @@ class TrackPicker(QDialog):
         layout.setContentsMargins(0, 0, 0, 0)
         self.list_widget = QListWidget(self)
         self.list_widget.setStyleSheet("border: 1px solid #dddddd;")
-        
+
         # 「設定しない」アイテムの追加
         none_item = QListWidgetItem("設定しない")
         none_item.setData(Qt.UserRole, None)
@@ -868,7 +868,7 @@ class TrackPicker(QDialog):
             if tid == current_track_id:
                 self.list_widget.setCurrentItem(item)
                 self.list_widget.scrollToItem(item)
-        
+
         self.list_widget.itemClicked.connect(self._on_item_clicked)
         layout.addWidget(self.list_widget)
         self.setFixedSize(150, min(300, self.list_widget.count() * 28 + 2))
@@ -906,14 +906,14 @@ class SubsequentTrainDialog(QDialog):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setStyleSheet("QScrollArea { border: none; }")
-        
+
         scroll_content = QWidget()
         self.scroll_layout = QVBoxLayout(scroll_content)
         self.scroll_layout.setAlignment(Qt.AlignTop)
-        
+
         # リストを初期表示
         self._refresh_list()
-        
+
         scroll.setWidget(scroll_content)
         main_layout.addWidget(scroll)
 
@@ -955,7 +955,7 @@ class SubsequentTrainDialog(QDialog):
 
         if "subsequent_trains" not in self.d_train or self.d_train["subsequent_trains"] is None:
             self.d_train["subsequent_trains"] = []
-        
+
         self.d_train["subsequent_trains"].append({
             "route_id": self.route_id,
             "direction": self.direction,
@@ -1008,7 +1008,7 @@ class SubsequentTrainDialog(QDialog):
         btn_label.setAlignment(Qt.AlignCenter)
         btn_label.setAttribute(Qt.WA_TransparentForMouseEvents) # クリックを下のボタンに透過させる
         btn_layout.addWidget(btn_label)
-        
+
         train_btn.clicked.connect(lambda _, ix=idx, btn=train_btn: self._on_train_picker_clicked(ix, btn))
         layout.addWidget(train_btn)
 
@@ -1059,13 +1059,13 @@ class SubsequentTrainDialog(QDialog):
         """列車選択ボタンが押されたら、候補リストを表示する"""
         subsequent_list = self.d_train.get("subsequent_trains", [])
         item = subsequent_list[index]
-        
+
         # 除外リストの作成: 編集中の列車自身 + 他のエントリで選択済みの列車
         excluded_ids = {self.d_train.get("train_id")}
         for i, other_item in enumerate(subsequent_list):
             if i != index and other_item.get("train_id"):
                 excluded_ids.add(other_item["train_id"])
-        
+
         # 編集対象の列車の終着時刻（最後に入力されている時刻）を取得
         min_dep_time = None
         stops = self.m_train.get("stops", [])
@@ -1077,10 +1077,10 @@ class SubsequentTrainDialog(QDialog):
         picker = TrainPicker(button, self.project, self.diagram_id, 
                              item["route_id"], item["direction"], excluded_ids,
                              item.get("train_id"), min_departure_time=min_dep_time)
-        
+
         pos = button.mapToGlobal(button.rect().bottomLeft())
         picker.move(pos)
-        
+
         if picker.exec() == QDialog.Accepted:
             old_subs = copy.deepcopy(self.d_train.get("subsequent_trains", []))
             item["train_id"] = picker.selected_train_id
@@ -1115,10 +1115,10 @@ class SubsequentTrainDialog(QDialog):
         route_id, direction, train_id = identifier.get("route_id"), identifier.get("direction"), identifier.get("train_id")
         if not all([route_id, direction, train_id]): 
             return "<font color='#888888'>列車を選択してください</font>"
-        
+
         route = self.project.routes.get(route_id)
         if not route: return "不明な運行系統"
-        
+
         train_key = "inbound_trains" if direction == "inbound" else "outbound_trains"
         # 表示情報はマスタ側から取得
         m_train = route.get(train_key, {}).get(train_id)
@@ -1129,7 +1129,7 @@ class SubsequentTrainDialog(QDialog):
         tt_color = tt.get("main_color", "#333333") if tt else "#333333"
         tt_short = (tt.get("train_type_short_name") or tt.get("train_type_name") or "") if tt else ""
         tt_display = f"<font color='{tt_color}'>{tt_short}</font>"
-        
+
         # 始発駅と時刻
         first_stop = next((s for s in m_train.get("stops", []) if s.get("departure_time")), None)
         if first_stop:
@@ -1328,7 +1328,7 @@ def split_train_at_cell(parent, model, index):
             new_d_train = copy.deepcopy(orig_d_train)
             new_d_train["train_id"] = new_train_id
             new_d_train["to_be_saved"] = True
-            
+
             # オリジナルの列車データの連続する列車を削除してコピーの列車の識別情報を記載
             orig_d_train["subsequent_trains"] = [{
                 "route_id": route_id,
@@ -1336,7 +1336,7 @@ def split_train_at_cell(parent, model, index):
                 "train_id": new_train_id
             }]
             events_to_push.append(ChangeSubsequentTrainEvent(route_id, direction, train_id, did, old_orig_subs, orig_d_train["subsequent_trains"]))
-            
+
             # オリジナルの列車データのIDの直後にコピーの列車のIDを挿入
             if train_id in d_order_for_did:
                 idx = d_order_for_did.index(train_id)
@@ -1345,7 +1345,7 @@ def split_train_at_cell(parent, model, index):
             else:
                 d_order_for_did.append(new_train_id)
                 insert_idx = len(d_order_for_did) - 1
-                
+
             d_trains_for_did[new_train_id] = new_d_train
             events_to_push.append(AddTrainEvent(route_id, direction, new_train_id, did, insert_idx, new_d_train, new_m_train))
 
@@ -2200,7 +2200,7 @@ class AutoGenerateTrainNumberDialog(QDialog):
             "&nbsp;&nbsp;{a} : 同じ列車番号が複数存在する場合、始発時刻順にaからアルファベットを付与"
         )
         desc_label = QLabel(desc_text)
-        desc_label.setProperty("class", "informational_text")
+        desc_label.setProperty("class", "informational_text scroll_content")
         desc_label.setAlignment(Qt.AlignTop)
 
         desc_scroll = QScrollArea()
@@ -2209,7 +2209,6 @@ class AutoGenerateTrainNumberDialog(QDialog):
         desc_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         desc_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         desc_scroll.setFixedHeight(320)
-        desc_scroll.setProperty("class", "scroll_content")
         main_layout.addWidget(desc_scroll)
 
         main_layout.addStretch()
