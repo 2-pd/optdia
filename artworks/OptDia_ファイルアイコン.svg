@@ -51,7 +51,7 @@
        id="linearGradient3"
        inkscape:collect="always">
       <stop
-         style="stop-color:#3377bb;stop-opacity:1;"
+         style="stop-color:#3388dd;stop-opacity:1;"
          offset="0.30000001"
          id="stop3" />
       <stop
@@ -125,20 +125,20 @@
        style="color-interpolation-filters:sRGB;"
        inkscape:label="Drop Shadow"
        id="filter19"
-       x="-0.053295563"
-       y="-0.09230903"
-       width="1.1213954"
-       height="1.2102595">
+       x="-0.036167804"
+       y="-0.061706612"
+       width="1.0874055"
+       height="1.1491243">
       <feFlood
          result="flood"
          in="SourceGraphic"
-         flood-opacity="0.200000"
+         flood-opacity="0.20000000000000001"
          flood-color="rgb(0,0,0)"
          id="feFlood18" />
       <feGaussianBlur
          result="blur"
          in="SourceGraphic"
-         stdDeviation="3.000000"
+         stdDeviation="2"
          id="feGaussianBlur18" />
       <feOffset
          result="offset"
@@ -162,12 +162,13 @@
     <linearGradient
        inkscape:collect="always"
        xlink:href="#linearGradient3"
-       id="linearGradient4"
-       x1="111.12497"
-       y1="213.62444"
-       x2="246.22065"
-       y2="213.62444"
-       gradientUnits="userSpaceOnUse" />
+       id="linearGradient6"
+       x1="113.77082"
+       y1="213.5187"
+       x2="246.48554"
+       y2="213.5187"
+       gradientUnits="userSpaceOnUse"
+       gradientTransform="translate(2.645832,5.291668)" />
   </defs>
   <g
      inkscape:label="Layer 1"
@@ -344,12 +345,10 @@
          x="226.48331"
          y="116.41665" />
     </g>
-    <text
-       xml:space="preserve"
-       style="font-weight:bold;font-size:105.833px;line-height:1.5;font-family:'Google Sans Flex';-inkscape-font-specification:'Google Sans Flex Bold';letter-spacing:-21.1667px;writing-mode:lr-tb;direction:ltr;fill:url(#linearGradient4);fill-opacity:1;stroke-width:0;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;paint-order:stroke markers fill;filter:url(#filter19)"
-       x="108.8496"
-       y="251.51263"
-       id="text1">OD</text>
+    <path
+       id="text1-5"
+       style="font-weight:500;font-size:158.75px;line-height:1.5;font-family:'Google Sans Flex';-inkscape-font-specification:'Google Sans Flex Medium';letter-spacing:-31.75px;display:inline;fill:url(#linearGradient6);stroke-width:10.5833;filter:url(#filter19)"
+       d="m 154.94005,179.91664 c -11.21833,0 -20.44354,3.72194 -27.67548,11.16554 -7.23195,7.44361 -10.84792,16.70402 -10.84792,27.78124 0,11.11249 3.59814,20.39035 10.84792,27.78123 7.24943,7.39054 16.50986,11.05944 27.72819,11.05944 11.00579,0 20.1604,-3.66803 27.46361,-11.00397 v 9.99869 h 28.04583 c 11.50056,0 20.81396,-3.47514 27.94007,-10.42485 7.12611,-6.94972 10.6891,-16.10415 10.6891,-27.46359 0,-11.43 -3.55383,-20.5934 -10.63604,-27.51666 -7.06418,-6.90563 -16.38674,-10.37179 -27.99313,-10.37179 h -28.04583 v 9.9446 c -7.26946,-7.29173 -16.43308,-10.94988 -27.51632,-10.94988 z m 0.0527,10.95367 c 7.90223,0 14.34885,2.67241 19.36763,7.99055 5.0354,5.33576 7.56716,11.99451 7.56716,20.00256 0,7.97277 -2.52293,14.6221 -7.56716,19.9495 -5.00993,5.2912 -11.48284,7.9375 -19.42034,7.9375 -7.9375,0 -14.41161,-2.6113 -19.36764,-7.88479 -4.95708,-5.27462 -7.40833,-11.95888 -7.40833,-20.00221 0,-8.00805 2.45998,-14.6844 7.40833,-20.00256 4.96472,-5.33575 11.44757,-7.99055 19.42035,-7.99055 z m -1.71083,1.48174 v 5.29166 h 3.52777 v -5.29166 z m 44.73214,2.16937 h 11.95896 c 7.23195,0 12.85795,2.25718 16.93333,6.72069 4.07386,4.46184 6.13848,10.40652 6.13848,17.85902 0,7.4525 -2.09927,13.32609 -6.29695,17.70089 -4.16315,4.33881 -9.75457,6.50881 -16.77486,6.50881 h -11.95896 z m -25.12198,8.03844 -17.88934,13.01039 -12.56908,-8.64166 -2.99724,4.36045 15.6521,10.76178 20.9169,-15.21215 z m -43.42267,14.48662 v 3.52777 h 5.29167 v -3.52777 z m 45.86111,0 v 3.52777 h 5.29167 v -3.52777 z m -22.04861,22.93054 v 5.29166 h 3.52778 v -5.29166 z" />
   </g>
   <metadata
      id="metadata1">

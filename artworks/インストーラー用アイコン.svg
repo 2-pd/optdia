@@ -140,8 +140,8 @@
        id="linearGradient10"
        inkscape:collect="always">
       <stop
-         style="stop-color:#3377bb;stop-opacity:1;"
-         offset="0"
+         style="stop-color:#3388dd;stop-opacity:1;"
+         offset="0.30000001"
          id="stop10" />
       <stop
          style="stop-color:#aaeecc;stop-opacity:1;"
@@ -274,13 +274,13 @@
     <linearGradient
        inkscape:collect="always"
        xlink:href="#linearGradient10"
-       id="linearGradient11"
-       x1="134.36864"
-       y1="202.3467"
-       x2="218.80369"
-       y2="202.3467"
+       id="linearGradient3"
+       x1="169.33331"
+       y1="206.87106"
+       x2="252.27995"
+       y2="206.87106"
        gradientUnits="userSpaceOnUse"
-       gradientTransform="translate(34.964662,4.5904874)" />
+       gradientTransform="translate(2.645835)" />
     <linearGradient
        inkscape:collect="always"
        xlink:href="#linearGradient16"
@@ -453,17 +453,10 @@
        inkscape:path-effect="#path-effect5"
        inkscape:original-d="m 211.66664,84.666656 v 84.666654 h 18.52083 V 84.666656 Z"
        sodipodi:nodetypes="ccccc" />
-    <text
-       xml:space="preserve"
-       style="font-weight:bold;font-size:66.1458px;line-height:1.5;font-family:'Google Sans Flex';-inkscape-font-specification:'Google Sans Flex Bold';letter-spacing:-13.2292px;writing-mode:lr-tb;direction:ltr;opacity:1;fill:url(#linearGradient11);stroke:none;stroke-width:13.2292;stroke-linecap:round;stroke-linejoin:round;paint-order:stroke markers fill"
-       x="167.91121"
-       y="230.61737"
-       id="text1"><tspan
-         sodipodi:role="line"
-         id="tspan7"
-         style="font-size:66.1458px;letter-spacing:-13.2292px;fill:url(#linearGradient11);fill-opacity:1;stroke-width:13.2292"
-         x="167.91121"
-         y="230.61737">OD</tspan></text>
+    <path
+       id="g1"
+       style="font-weight:500;font-size:158.75px;line-height:1.5;font-family:'Google Sans Flex';-inkscape-font-specification:'Google Sans Flex Medium';letter-spacing:-31.75px;display:inline;fill:url(#linearGradient3);stroke-width:10.5833"
+       d="m 196.05626,182.56248 c -7.01146,0 -12.7772,2.32621 -17.29717,6.97846 -4.51997,4.65226 -6.77994,10.44001 -6.77994,17.36327 0,6.94531 2.24883,12.74397 6.77994,17.36327 4.53089,4.61909 10.31865,6.91215 17.33011,6.91215 6.87862,0 12.60025,-2.29252 17.16474,-6.87749 v 6.24919 h 17.52864 c 7.18784,0 13.00871,-2.17196 17.46253,-6.51554 4.45382,-4.34357 6.68068,-10.06509 6.68068,-17.16474 0,-7.14374 -2.22114,-12.87086 -6.64752,-17.1979 -4.41512,-4.31602 -10.24171,-6.48237 -17.49568,-6.48237 h -17.52864 v 6.21537 c -4.54341,-4.55733 -10.27067,-6.84367 -17.19769,-6.84367 z m 0.0329,6.84604 c 4.9389,0 8.96803,1.67026 12.10478,4.9941 3.14711,3.33484 4.72945,7.49656 4.72945,12.50159 0,4.98298 -1.57682,9.13881 -4.72945,12.46844 -3.13121,3.30699 -7.17678,4.96093 -12.13772,4.96093 -4.96093,0 -9.00725,-1.63206 -12.10476,-4.92799 -3.09818,-3.29664 -4.6302,-7.4743 -4.6302,-12.50138 0,-5.00503 1.53747,-9.17775 4.6302,-12.50159 3.10294,-3.33485 7.15472,-4.9941 12.1377,-4.9941 z m -1.06926,0.92609 v 3.30729 h 2.20486 v -3.30729 z m 27.95758,1.35586 h 7.47434 c 4.51997,0 8.03622,1.41073 10.58332,4.20043 2.54616,2.78865 3.83655,6.50407 3.83655,11.16188 0,4.65781 -1.31204,8.3288 -3.93559,11.06305 -2.60196,2.71176 -6.0966,4.06801 -10.48428,4.06801 h -7.47435 z m -15.70123,5.02402 -11.18083,8.13149 -7.85568,-5.40104 -1.87327,2.72528 9.78256,6.72611 13.07304,-9.50759 z m -27.13915,9.05414 v 2.20485 h 3.30729 v -2.20485 z m 28.66317,0 v 2.20485 h 3.30729 v -2.20485 z m -13.78037,14.33158 v 3.30729 h 2.20486 v -3.30729 z" />
   </g>
   <metadata
      id="metadata1">
