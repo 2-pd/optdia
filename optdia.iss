@@ -37,6 +37,7 @@ OutputBaseFilename={#MyAppName}_v{#MyAppVersion}_Setup
 SetupIconFile={#WorkDir}\artworks\optdia_installer.ico
 SolidCompression=yes
 WizardStyle=modern
+WizardImageFile={#WorkDir}\artworks\wizard_image.png
 WizardSmallImageFile={#WorkDir}\artworks\wizard_small_image.png
 
 [Languages]

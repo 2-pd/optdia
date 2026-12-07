@@ -14,13 +14,14 @@ OptDiaの動作には以下のシステム構成を推奨します。
 - 最新安定版のPython 3
 - PySide6(およびQt6)
 
-上記の構成が適切にインストールされている環境であれば、OptDia本体(optdia.py)はファイルをダブルクリックするだけで起動します。
+上記の構成が適切にインストールされている環境であれば、OptDia本体(optdia.py)はファイルをダブルクリックするだけで起動します。  
+※ GNU/Linuxでは、プログラムとして実行可能なようoptdia.pyの権限を設定する必要があります。
 
 
 ## アイコン・スタイルシート更新時の操作
 
 assets.qrcに記載されているアイコンやスタイルシートなどのファイルを編集した場合や、assets.qrcのファイルを追加または削除した場合は、assets.qrcのあるフォルダで以下のコマンドを実行してassets_rc.pyを更新してください。  
-※このコマンドを実行するには、事前に端末へpyside6-toolsパッケージをインストールしておく必要があります。
+※ このコマンドを実行するには、事前に端末へpyside6-toolsパッケージをインストールしておく必要があります。
 
 ```
 pyside6-rcc --compress-algo zlib assets.qrc -o assets_rc.py
@@ -46,6 +47,8 @@ python -m PyInstaller --noconsole --onedir ./optdia.py --icon ./assets/app_icon.
 
 - MyAppVersion ・・・ OptDia本体のバージョン番号を設定してください。
 - WorkDir ・・・ optdia.issがあるフォルダの絶対パスを指定してください。
+
+なお、インストーラーを不特定多数に向けて公開する場合は、事前にoptdia.issで元のAppIdとは異なるUUIDをAppIdに設定してからインストーラーを作成してください。
 
 
 ## プロジェクトファイルの仕様について
