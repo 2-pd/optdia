@@ -315,7 +315,7 @@ class OptDiaProject:
                         m_train = route.get(train_key, {}).get(d_train_id)
                         if m_train is not None and diagram_id not in m_train["_diagram_ids"]:
                             m_train["_diagram_ids"].append(diagram_id)
-                        
+
                         # 連続する列車の逆引き情報を設定
                         for sub in d_train.get("subsequent_trains", []):
                             sub_rid = sub.get("route_id")
@@ -357,7 +357,7 @@ class OptDiaProject:
         """保存用に、不要なデータの削除と、同一駅・同一区間の連続するデータの統合を行う"""
         if not stops:
             return []
-        
+
         # 着時刻と発時刻が共に None のデータを削除
         stops = [
             s for s in stops
@@ -371,17 +371,17 @@ class OptDiaProject:
             # 最後の要素でなく、かつ「s1が着のみ」「s2が発のみ」かつ「同一駅・同一区間」なら統合
             if i + 1 < len(stops):
                 s2 = stops[i+1]
-                if (s1.get("station_entry_id") == s2.get("station_entry_id") and 
-                    s1.get("segment_id") == s2.get("segment_id") and 
+                if (s1.get("station_entry_id") == s2.get("station_entry_id") and
+                    s1.get("segment_id") == s2.get("segment_id") and
                     s1.get("arrival_time") and not s1.get("departure_time") and
                     not s2.get("arrival_time") and s2.get("departure_time")):
-                    
+
                     combined = s1.copy()
                     combined["departure_time"] = s2["departure_time"]
                     merged_stops.append(combined)
                     i += 2
                     continue
-            
+
             merged_stops.append(s1)
             i += 1
         return merged_stops
@@ -447,14 +447,14 @@ class OptDiaProject:
         """
         item_dict = {}
         item_order = []
-        
+
         for item in items:
             # 引数で指定された id_key を使用して ID を取得
             item_id = item.get(id_key)
             if item_id:
                 item_dict[item_id] = item
                 item_order.append(item_id)
-        
+
         return item_dict, item_order
 
     def add_subsequent_link(self, from_route_id: str, from_direction: str, from_train_id: str, to_sub: dict):
@@ -585,9 +585,7 @@ class OptDiaProject:
     def _clean_train_for_export(self, train_data: dict):
         """保存用に列車データから一時的な管理用フラグやインデックスを削除する"""
         excluded_keys = {
-            "to_be_saved", "_diagram_ids", "_stop_map", "_preceding_trains",
-            "_placeholder_cache", "_timed_stop_indices", "_reverse_time_rows",
-            "_station_row_stop_indices"
+            "to_be_saved", "_diagram_ids", "_stop_map", "_preceding_trains"
         }
         clean_train = {k: v for k, v in train_data.items() if k not in excluded_keys}
         if "stops" in clean_train:
@@ -730,7 +728,7 @@ def load_project(filepath: str) -> OptDiaProject:
 
     with open_func(filepath, "rt", encoding="utf-8") as f:
         data = json.load(f)
-    
+
     file_schema_version = data.get("metadata", {}).get("project_schema_version", "")
     if is_newer_schema_version(file_schema_version, PROJECT_SCHEMA_VERSION):
         QMessageBox.critical(

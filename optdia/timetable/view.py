@@ -376,7 +376,7 @@ class TimetableView(QTableView):
     def _on_section_moved(self, logicalIndex, oldVisualIndex, newVisualIndex):
         if oldVisualIndex == newVisualIndex:
             return
-            
+
         from PySide6.QtCore import QTimer
         # sectionMovedイベントハンドラ実行中のオブジェクト自己破壊によるSegfaultを防ぐため遅延実行する
         QTimer.singleShot(0, lambda: self._perform_reorder(oldVisualIndex, newVisualIndex))
@@ -647,6 +647,8 @@ class TimetableView(QTableView):
                 m_train = m_trains.get(train_id)
                 if m_train:
                     model._normalize_train_stops(m_train)
+                if hasattr(model, '_update_paint_cache_for_col'):
+                    model._update_paint_cache_for_col(col)
                 model.dataChanged.emit(
                     model.index(0, col),
                     model.index(model.rowCount() - 1, col),

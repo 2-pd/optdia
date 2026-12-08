@@ -40,6 +40,7 @@ class TimetableModel(QAbstractTableModel):
         self.full_stop_configs = []
         self._stop_lookup = {}  # normalization 高速化用
         self._dest_cache = {}    # 行き先表示高速化用
+        self._paint_cache = []   # 描画用2次元キャッシュ: [col][row] -> (display_str, text_color, bg_color, is_center_aligned, passenger_handling, track_str)
         self.auto_fill_enabled = False
         self.adjust_later_enabled = False
         self._batch_mode = False
@@ -88,10 +89,14 @@ class TimetableModel(QAbstractTableModel):
                     if m_train:
                         self._normalize_train_stops(m_train)
 
-            # 影響を受けた列のみ dataChanged を発行
+            # 影響を受けた列のみキャッシュ更新＆dataChanged を発行
             for tid in affected_train_ids:
                 if tid in self.train_ids:
                     col = self.train_ids.index(tid)
+                    self._update_paint_cache_for_col(col)
+                    m_train = route.get(train_key, {}).get(tid) if route else None
+                    if m_train:
+                        self._update_preceding_trains_cache(m_train)
                     self.dataChanged.emit(self.index(0, col), self.index(self.rowCount() - 1, col), [Qt.DisplayRole, Qt.EditRole, Qt.ForegroundRole, Qt.BackgroundRole, StopTypeRole])
 
 
@@ -175,6 +180,9 @@ class TimetableModel(QAbstractTableModel):
         if converted:
             self.update_data(self.route_id, self.diagram_id, self.direction)
         else:
+            if 0 <= from_idx < len(self._paint_cache) and 0 <= to_idx < len(self._paint_cache):
+                item = self._paint_cache.pop(from_idx)
+                self._paint_cache.insert(to_idx, item)
             self.beginResetModel()
             self.endResetModel()
 
@@ -304,7 +312,7 @@ class TimetableModel(QAbstractTableModel):
                         sid = ls_item.get("station_id")
                         station_entry_id = ls_item.get("station_entry_id")
                         track_id = ls_item.get("inbound_main_track" if seg_line_direction == "inbound" else "outbound_main_track")
-                        
+
                         is_current_segment_start = (i == 0)
                         is_current_segment_end = (i == len(segment_entries) - 1)
 
@@ -312,9 +320,9 @@ class TimetableModel(QAbstractTableModel):
                         self.full_stop_configs.append({
                             "segment_id": segment_id,
                             "station_entry_id": station_entry_id,
-                            "station_id": sid, 
-                            "line_id": line_id, 
-                            "direction": seg_line_direction, 
+                            "station_id": sid,
+                            "line_id": line_id,
+                            "direction": seg_line_direction,
                             "track_id": track_id,
                             "is_segment_start": is_current_segment_start,
                             "is_segment_end": is_current_segment_end
@@ -333,7 +341,7 @@ class TimetableModel(QAbstractTableModel):
                             self.station_rows.append({"name": f"{name} [発]", "stop_idx": stop_idx, "type": "dep", "line_color": line_color})
                         else:
                             self.station_rows.append({"name": name, "stop_idx": stop_idx, "type": "dep", "line_color": line_color})
-                
+
                 # 駅情報の逆引き用マップ（normalizationの高速化用）
                 self._stop_lookup = {}
                 for i, cfg in enumerate(self.full_stop_configs):
@@ -344,7 +352,7 @@ class TimetableModel(QAbstractTableModel):
                 tbd = route.get("trains_by_diagram", {}).get(diagram_id, {})
                 train_key = "inbound_trains" if direction == "inbound" else "outbound_trains"
                 order_key = f"{train_key}_order"
-                
+
                 # ダイヤ側の列車情報(optdia_diagram_train_dict)
                 d_trains = tbd.get(train_key, {})
                 # 運行系統側の列車実体情報(optdia_train_dict)
@@ -377,6 +385,7 @@ class TimetableModel(QAbstractTableModel):
             for r_def in self.station_rows
         ]
         self._normalize_all_trains()
+        self._rebuild_paint_cache()
         self.endResetModel()
 
     def _normalize_all_trains(self):
@@ -401,24 +410,9 @@ class TimetableModel(QAbstractTableModel):
         for train in m_trains.values():
             self._normalize_train_stops(train)
 
-    def _update_train_stop_index_cache(self, train):
-        """駅の表示順インデックスに対応する train['stops'] 内のインデックスをキャッシュする"""
-        stops = train.get("stops") or []
-        if not stops:
-            train["_station_row_stop_indices"] = [None] * len(self.station_rows)
-            return
-        stop_idx_to_list_idx = {
-            s["stop_idx"]: i for i, s in enumerate(stops) if "stop_idx" in s
-        }
-        train["_station_row_stop_indices"] = [
-            stop_idx_to_list_idx.get(r_def["stop_idx"]) for r_def in self.station_rows
-        ]
-
     def _normalize_train_stops(self, train):
         """個別の列車の stops リストを現在の full_stop_configs に基づいて再構成（マージ・分割）する"""
-        train.pop("_placeholder_cache", None)
         if not train.get("stops"):
-            self._update_train_stop_index_cache(train)
             return
 
         # 空文字列を None に統一する（誤った仕様で作成されたデータへの対策）
@@ -465,36 +459,15 @@ class TimetableModel(QAbstractTableModel):
             idx = s.get("stop_idx")
             if idx is not None and idx < len(self.full_stop_configs):
                 config = self.full_stop_configs[idx]
-                
+
                 if config.get("is_segment_start"):
                     s["arrival_time"] = None
                 if config.get("is_segment_end"):
                     s["departure_time"] = None
 
-        # 逆転時刻（赤文字警告）および時刻設定済みstop_idxの事前計算キャッシュ
-        prev_secs = None
-        rev_indices = set()
-        timed_indices = set()
-        num_headers = len(self.row_headers)
-        for r_idx, r_def in enumerate(self.station_rows):
-            stop = train["_stop_map"].get(r_def["stop_idx"])
-            if not stop:
-                continue
-            time_val = stop.get("arrival_time" if r_def["type"] == "arr" else "departure_time")
-            if time_val:
-                timed_indices.add(r_def["stop_idx"])
-                secs = self._time_to_seconds(time_val)
-                if secs is not None:
-                    if prev_secs is not None and secs < prev_secs:
-                        rev_indices.add(num_headers + r_idx)
-                    prev_secs = secs
-        train["_reverse_time_rows"] = rev_indices
-        train["_timed_stop_indices"] = timed_indices
-        self._update_train_stop_index_cache(train)
-
     def flags(self, index):
         if not index.isValid(): return Qt.ItemIsEnabled
-        
+
         # フッター行（ボタン行）はテキスト編集を無効にする
         num_rows_before_footer = len(self.row_headers) + len(self.station_rows)
         if index.row() == num_rows_before_footer:
@@ -518,15 +491,15 @@ class TimetableModel(QAbstractTableModel):
         route = self.project.routes.get(self.route_id)
         tbd = route.get("trains_by_diagram", {}).get(self.diagram_id, {})
         train_key = "inbound_trains" if self.direction == "inbound" else "outbound_trains"
-        
+
         d_trains = tbd.get(train_key, {})
         m_trains = route.get(train_key, {})
-        
+
         train_id = self.train_ids[col]
         d_train = d_trains.get(train_id)
         m_train = m_trains.get(train_id)
         if not d_train or not m_train: return False
-        
+
         events_to_push = []
         changed = False
         if role == StopTypeRole:
@@ -538,7 +511,7 @@ class TimetableModel(QAbstractTableModel):
                     config = self.full_stop_configs[stop_idx]
                     seg_id = config["segment_id"]
                     seid = config.get("station_entry_id")
-                    
+
                     if "stops" not in m_train: m_train["stops"] = []
                     stop = next((s for s in m_train["stops"] if s.get("stop_idx") == stop_idx), None)
                     if not stop:
@@ -559,7 +532,7 @@ class TimetableModel(QAbstractTableModel):
                         stop["stop_type"] = value
                         events_to_push.append(ChangeTrainStopEvent(self.route_id, self.direction, train_id, stop_idx, old_stop, stop))
                         changed = True
-                        
+
                     if changed:
                         m_train["stops"].sort(key=lambda x: x.get("stop_idx", 0))
                         try:
@@ -578,7 +551,7 @@ class TimetableModel(QAbstractTableModel):
                                     events_to_push.append(ChangeTrainStopEvent(self.route_id, self.direction, train_id, next_stop.get("stop_idx"), old_n, next_stop))
                         except ValueError:
                             pass
-                        
+
                         if self.history_manager and events_to_push:
                             self._push_events(events_to_push)
                         self._trigger_update(col, d_trains, index)
@@ -664,7 +637,7 @@ class TimetableModel(QAbstractTableModel):
                         stop["track_id"] = value
                         events_to_push.append(ChangeTrainStopEvent(self.route_id, self.direction, train_id, stop_idx, old_s, stop))
                         changed = True
-                    
+
                     if changed:
                         if self.history_manager and events_to_push:
                             self._push_events(events_to_push)
@@ -686,7 +659,7 @@ class TimetableModel(QAbstractTableModel):
                     if s.get("arrival_time") is not None or s.get("departure_time") is not None:
                         stations_with_time.add(s.get("stop_idx"))
                 has_multiple_stations = len(stations_with_time) >= 2
-                
+
                 # 管理用インデックス stop_idx を使用して、該当する駅訪問データを特定
                 stop = next((s for s in m_train["stops"] if s.get("stop_idx") == stop_idx), None)
                 old_stop_snapshot = copy.deepcopy(stop) if stop else None
@@ -767,7 +740,7 @@ class TimetableModel(QAbstractTableModel):
                                 if prev_stop and (prev_stop.get("arrival_time") is not None or prev_stop.get("departure_time") is not None):
                                     ref_m_train = prev_m
                                     break
-                        
+
                         if ref_m_train:
                             ref_stop = next((s for s in ref_m_train["stops"] if s.get("stop_idx") == stop_idx), None)
                             ref_time_str = None
@@ -776,7 +749,7 @@ class TimetableModel(QAbstractTableModel):
                                     ref_time_str = ref_stop[time_key]
                                 elif ref_stop.get(other_key) is not None:
                                     ref_time_str = ref_stop[other_key]
-                            
+
                             if ref_time_str is not None:
                                 t_ref = self._time_to_seconds(ref_time_str)
                                 t_input = self._time_to_seconds(formatted_value)
@@ -798,7 +771,7 @@ class TimetableModel(QAbstractTableModel):
                                                     "stop_idx": ref_idx
                                                 }
                                                 m_train["stops"].append(target_stop_item)
-                                            
+
                                             if ref_stop_item.get("arrival_time") is not None:
                                                 t_arr = self._time_to_seconds(ref_stop_item["arrival_time"])
                                                 target_stop_item["arrival_time"] = self._seconds_to_time(t_arr + diff)
@@ -861,7 +834,7 @@ class TimetableModel(QAbstractTableModel):
             if t and not t.get("to_be_saved"):
                 t["to_be_saved"] = True
                 converted = True
-        
+
         train_id = self.train_ids[col]
         route = self.project.routes.get(self.route_id)
         train_key = "inbound_trains" if self.direction == "inbound" else "outbound_trains"
@@ -873,8 +846,291 @@ class TimetableModel(QAbstractTableModel):
             # ダミー列車が実体化し、新しい空き枠を追加する必要がある場合は全体更新
             QTimer.singleShot(0, lambda: self.update_data(self.route_id, self.diagram_id, self.direction))
         else:
-            # 単なるデータの更新であれば、その列全体の再描画通知のみ行う（Resetを避ける）
+            # 単なるデータの更新であれば、キャッシュを更新してその列全体の再描画通知のみ行う（Resetを避ける）
+            self._update_paint_cache_for_col(col)
+            if m_train and index.row() in (0, 4):
+                self._update_preceding_trains_cache(m_train)
             self.dataChanged.emit(self.index(0, col), self.index(self.rowCount() - 1, col), [Qt.DisplayRole, Qt.ForegroundRole])
+
+    def _update_preceding_trains_cache(self, m_train: dict):
+        """この列車を「連続する列車」として参照している列のキャッシュを更新する"""
+        preceding = m_train.get("_preceding_trains")
+        if not preceding:
+            return
+        footer_row_idx = len(self.row_headers) + len(self.station_rows)
+        for p in preceding:
+            if p.get("route_id") == self.route_id and p.get("direction") == self.direction:
+                p_tid = p.get("train_id")
+                if p_tid in self.train_ids:
+                    p_col = self.train_ids.index(p_tid)
+                    self._update_paint_cache_for_col(p_col)
+                    idx = self.index(footer_row_idx, p_col)
+                    self.dataChanged.emit(idx, idx, [Qt.DisplayRole, Qt.ForegroundRole])
+
+    def _rebuild_paint_cache(self):
+        """全列の描画用2次元キャッシュを再構築する"""
+        self._paint_cache = [
+            self._build_col_paint_cache(col) for col in range(len(self.train_ids))
+        ]
+
+    def _update_paint_cache_for_col(self, col: int):
+        """指定列の描画用キャッシュを更新する"""
+        if 0 <= col < len(self.train_ids):
+            col_cache = self._build_col_paint_cache(col)
+            if col < len(self._paint_cache):
+                self._paint_cache[col] = col_cache
+            else:
+                self._rebuild_paint_cache()
+
+    def _build_col_paint_cache(self, col: int) -> list:
+        """1列車(1列)分の描画用キャッシュリストを構築する。
+        各要素は (display_str, text_color, bg_color, is_center_aligned, passenger_handling, track_str) のタプル。
+        """
+        num_headers = len(self.row_headers)
+        num_stations = len(self.station_rows)
+        total_rows = num_headers + num_stations + 2
+        if not self.route_id or not self.diagram_id or col < 0 or col >= len(self.train_ids):
+            return [("", None, None, True, 1, None)] * total_rows
+
+        route = self.project.routes.get(self.route_id)
+        if not route:
+            return [("", None, None, True, 1, None)] * total_rows
+
+        tbd = route.get("trains_by_diagram", {}).get(self.diagram_id, {})
+        train_key = "inbound_trains" if self.direction == "inbound" else "outbound_trains"
+        d_trains = tbd.get(train_key, {})
+        m_trains = route.get(train_key, {})
+        train_id = self.train_ids[col]
+        d_train = d_trains.get(train_id, {})
+        m_train = m_trains.get(train_id, {})
+
+        tt = self.project.train_types.get(m_train.get("train_type_id"))
+        tt_bg_str = tt.get("background_color", "#ffffff") if tt else "#ffffff"
+        bg_color = QColor(tt_bg_str) if tt_bg_str and tt_bg_str.lower() != "#ffffff" else None
+        tt_main_color = QColor(tt.get("main_color", "#333333")) if tt else None
+
+        col_cache = []
+
+        # row 0: 列車番号
+        col_cache.append((m_train.get("train_number", ""), tt_main_color, bg_color, True, 1, None))
+
+        # row 1: 運転日
+        diagram_ids = m_train.get("_diagram_ids", [])
+        all_diagram_ids = self.project.diagrams_order
+        if len(diagram_ids) == len(all_diagram_ids) and all(did in diagram_ids for did in all_diagram_ids):
+            diag_str = "(毎日)"
+        else:
+            diagram_initials = [
+                self.project.diagrams[did].get("diagram_initial", "")
+                for did in diagram_ids if did in self.project.diagrams
+            ]
+            if len(diagram_initials) > 4:
+                diag_str = "".join(diagram_initials[:3]) + ".."
+            else:
+                diag_str = "".join(diagram_initials)
+        col_cache.append((diag_str, None, bg_color, True, 1, None))
+
+        # row 2: 運用番号
+        operations_dict = self.project.diagrams.get(self.diagram_id, {}).get("operations", {})
+        ops_list = d_train.get("operations", [])
+        op_strs = []
+        op_bg_color = bg_color
+        for i, op in enumerate(ops_list):
+            op_id = op.get("operation_id") if isinstance(op, dict) else op
+            if op_id:
+                op_data = operations_dict.get(op_id)
+                if i == 0 and op_data:
+                    op_c_str = op_data.get("main_color", "#ffffff")
+                    op_bg_color = QColor(op_c_str) if op_c_str and op_c_str.lower() != "#ffffff" else None
+                op_num = op_data.get("operation_number") if op_data else op_id
+                op_strs.append(str(op_num))
+        col_cache.append(("+".join(op_strs) if op_strs else "", None, op_bg_color, True, 1, None))
+
+        # row 3: 両数
+        raw_cc = d_train.get("car_count")
+        cc = raw_cc
+        if cc is None:
+            total = 0
+            for op in ops_list:
+                op_id = op.get("operation_id") if isinstance(op, dict) else op
+                op_data = operations_dict.get(op_id, {}) if op_id else {}
+                total += op_data.get("car_count", 0)
+            cc = total if total > 0 else None
+        cc_str = f"{cc}両" if cc is not None else ""
+        cc_color = QColor(Qt.darkGray) if raw_cc is None else None
+        col_cache.append((cc_str, cc_color, bg_color, True, 1, None))
+
+        # row 4: 種別・愛称
+        tt_name = (tt.get("train_type_short_name") or tt.get("train_type_name", "")) if tt else ""
+        tname = m_train.get("train_name")
+        type_str = f"{tt_name} {tname}" if tname else tt_name
+        col_cache.append((type_str, tt_main_color, bg_color, True, 1, None))
+
+        # row 5: 号数
+        named_num = m_train.get("named_train_number")
+        named_str = f"{named_num}号" if named_num is not None else ""
+        col_cache.append((named_str, None, bg_color, True, 1, None))
+
+        # row 6: 行き先
+        if train_id in self._dest_cache:
+            dest_str = self._dest_cache[train_id]
+        else:
+            raw_dest = d_train.get("destination")
+            if raw_dest:
+                dest_str = raw_dest[:8] + ".." if len(raw_dest) > 8 else raw_dest
+            else:
+                dest, is_branched = self._resolve_destination(d_train, m_train, self.diagram_id)
+                dest_str = dest if is_branched else (dest[:8] + ".." if len(dest) > 8 else dest)
+            self._dest_cache[train_id] = dest_str
+        dest_color = QColor(Qt.black) if d_train.get("destination") else None
+        col_cache.append((dest_str, dest_color, bg_color, True, 1, None))
+
+        # 駅時刻行の事前計算（逆転時刻・プレースホルダー）
+        stop_map = m_train.get("_stop_map")
+        if stop_map is None:
+            stop_map = {s["stop_idx"]: s for s in m_train.get("stops", []) if "stop_idx" in s}
+
+        prev_secs = None
+        rev_rows = set()
+        timed_indices = set()
+        for r_idx, r_def in enumerate(self.station_rows):
+            stop = stop_map.get(r_def["stop_idx"])
+            if not stop:
+                continue
+            time_val = stop.get("arrival_time" if r_def["type"] == "arr" else "departure_time")
+            if time_val:
+                timed_indices.add(r_def["stop_idx"])
+                secs = self._time_to_seconds(time_val)
+                if secs is not None:
+                    if prev_secs is not None and secs < prev_secs:
+                        rev_rows.add(num_headers + r_idx)
+                    prev_secs = secs
+
+        # プレースホルダー計算
+        placeholder_by_stop_idx = {}
+        if timed_indices:
+            full_stops = self.full_stop_configs
+            red_color = QColor("#cc3333")
+            first_idx = min(timed_indices)
+            last_idx = max(timed_indices)
+
+            segments_with_time = {
+                full_stops[t_idx]["segment_id"]
+                for t_idx in timed_indices if t_idx < len(full_stops)
+            }
+            skipped_seg_ids = set()
+            timed_boundary_station_ids = set()
+            seg_boundary_station_map = {}
+
+            if len(segments_with_time) > 1:
+                all_segment_ids_ordered = []
+                seen_segs = set()
+                for cfg in full_stops:
+                    seg_id = cfg["segment_id"]
+                    if seg_id not in seen_segs:
+                        all_segment_ids_ordered.append(seg_id)
+                        seen_segs.add(seg_id)
+                timed_seg_positions = sorted(
+                    all_segment_ids_ordered.index(sid) for sid in segments_with_time
+                    if sid in all_segment_ids_ordered
+                )
+                if timed_seg_positions[-1] - timed_seg_positions[0] + 1 != len(timed_seg_positions):
+                    first_pos, last_pos = timed_seg_positions[0], timed_seg_positions[-1]
+                    skipped_seg_ids = {
+                        all_segment_ids_ordered[i]
+                        for i in range(first_pos, last_pos + 1)
+                        if all_segment_ids_ordered[i] not in segments_with_time
+                    }
+                    for cfg in full_stops:
+                        sid = cfg.get("station_id")
+                        if cfg["segment_id"] in segments_with_time:
+                            if (cfg.get("is_segment_start") or cfg.get("is_segment_end")) and sid:
+                                timed_boundary_station_ids.add(sid)
+                        elif cfg["segment_id"] in skipped_seg_ids:
+                            seg_id = cfg["segment_id"]
+                            if seg_id not in seg_boundary_station_map:
+                                seg_boundary_station_map[seg_id] = [None, None]
+                            if cfg.get("is_segment_start"):
+                                seg_boundary_station_map[seg_id][0] = sid
+                            if cfg.get("is_segment_end"):
+                                seg_boundary_station_map[seg_id][1] = sid
+
+            for stop_idx, cfg in enumerate(full_stops):
+                if stop_idx <= first_idx or stop_idx >= last_idx:
+                    placeholder_by_stop_idx[stop_idx] = ("・・", None)
+                else:
+                    s_id = cfg.get("segment_id")
+                    is_boundary = bool(cfg.get("is_segment_start") or cfg.get("is_segment_end"))
+                    if s_id in segments_with_time:
+                        placeholder_by_stop_idx[stop_idx] = ("ﾚ", red_color if is_boundary else None)
+                    else:
+                        is_pipe_red = False
+                        if is_boundary and (s_id in skipped_seg_ids):
+                            b_start, b_end = seg_boundary_station_map.get(s_id, (None, None))
+                            if b_start in timed_boundary_station_ids and b_end in timed_boundary_station_ids:
+                                is_pipe_red = True
+                        placeholder_by_stop_idx[stop_idx] = ("| |", red_color if is_pipe_red else None)
+
+        # 駅時刻行
+        for r_idx, r_def in enumerate(self.station_rows):
+            row = num_headers + r_idx
+            stop_idx = r_def["stop_idx"]
+            stop = stop_map.get(stop_idx)
+            passenger_handling = stop.get("stop_type", 1) if stop else 1
+
+            full_time = stop.get("arrival_time" if r_def["type"] == "arr" else "departure_time", "") if stop else ""
+            display_time = full_time[:5] if (full_time and len(full_time) == 8) else full_time
+
+            if display_time:
+                display_str = display_time
+                is_center = False
+                if passenger_handling in (0, -1):
+                    text_color = None
+                elif row in rev_rows:
+                    text_color = QColor(Qt.red)
+                else:
+                    text_color = QColor(Qt.black)
+            else:
+                if timed_indices:
+                    display_str, text_color = placeholder_by_stop_idx.get(stop_idx, ("・・", None))
+                else:
+                    display_str, text_color = "・・", None
+                is_center = True
+
+            station_id = self.row_station_ids[row] if row < len(self.row_station_ids) else None
+            station_data = self.project.stations.get(station_id, {}) if station_id else {}
+            if station_data.get("show_track_name", False):
+                track_id = stop.get("track_id") if stop else None
+                track_data = station_data.get("tracks", {}).get(track_id) if track_id else None
+                track_str = (track_data.get("track_short_name") or "") if track_data else ""
+            else:
+                track_str = None
+
+            col_cache.append((display_str, text_color, bg_color, is_center, passenger_handling, track_str))
+
+        # フッター行（連続する列車）
+        subsequent_list = d_train.get("subsequent_trains") or []
+        sub_strs = []
+        sub_colors = []
+        for item in subsequent_list[:3]:
+            s_rid, s_dir, s_tid = item.get("route_id"), item.get("direction"), item.get("train_id")
+            if s_tid:
+                s_route = self.project.routes.get(s_rid)
+                if s_route:
+                    s_train_key = "inbound_trains" if s_dir == "inbound" else "outbound_trains"
+                    s_m_train = s_route.get(s_train_key, {}).get(s_tid)
+                    if s_m_train:
+                        num = s_m_train.get("train_number") or "(番号なし)"
+                        s_tt = self.project.train_types.get(s_m_train.get("train_type_id"))
+                        color_str = s_tt.get("main_color", "#333333") if s_tt else "#333333"
+                        sub_strs.append(num)
+                        sub_colors.append(QColor(color_str))
+        col_cache.append((tuple(sub_strs), tuple(sub_colors), bg_color, True, 1, None))
+
+        # 備考行
+        col_cache.append((m_train.get("note", ""), None, bg_color, False, 1, None))
+
+        return col_cache
 
     def rowCount(self, parent=QModelIndex()):
         return len(self.row_headers) + len(self.station_rows) + 2
@@ -890,13 +1146,13 @@ class TimetableModel(QAbstractTableModel):
         if not route: return None
         tbd = route.get("trains_by_diagram", {}).get(self.diagram_id, {})
         train_key = "inbound_trains" if self.direction == "inbound" else "outbound_trains"
-        
+
         d_trains = tbd.get(train_key, {})
         m_trains = route.get(train_key, {})
-        
+
         if col >= len(self.train_ids): return None
         train_id = self.train_ids[col]
-        
+
         d_train = d_trains.get(train_id, {})
         m_train = m_trains.get(train_id, {})
 
@@ -970,20 +1226,15 @@ class TimetableModel(QAbstractTableModel):
                         return QColor(Qt.gray)
 
             if row >= len(self.row_headers):
-                rev_rows = m_train.get("_reverse_time_rows")
-                if rev_rows is not None:
-                    if row in rev_rows:
-                        return QColor(Qt.red)
-                else:
-                    val = self.data(index, Qt.EditRole) # 秒を含む正確な時刻で比較
-                    secs = self._time_to_seconds(val)
-                    if secs is not None:
-                        for r in range(row - 1, len(self.row_headers) - 1, -1):
-                            p_val = self.data(self.index(r, col), Qt.EditRole)
-                            p_secs = self._time_to_seconds(p_val)
-                            if p_secs is not None:
-                                if secs < p_secs: return QColor(Qt.red)
-                                break
+                val = self.data(index, Qt.EditRole) # 秒を含む正確な時刻で比較
+                secs = self._time_to_seconds(val)
+                if secs is not None:
+                    for r in range(row - 1, len(self.row_headers) - 1, -1):
+                        p_val = self.data(self.index(r, col), Qt.EditRole)
+                        p_secs = self._time_to_seconds(p_val)
+                        if p_secs is not None:
+                            if secs < p_secs: return QColor(Qt.red)
+                            break
             return None
         if role in (Qt.DisplayRole, Qt.EditRole):
             if row == 0: return m_train.get("train_number", "") # 列車番号
@@ -999,7 +1250,7 @@ class TimetableModel(QAbstractTableModel):
                     diagram_data = self.project.diagrams.get(did)
                     if diagram_data:
                         diagram_initials.append(diagram_data.get("diagram_initial", ""))
-                
+
                 if len(diagram_initials) > 4:
                     return "".join(diagram_initials[:3]) + ".."
                 else:
@@ -1053,7 +1304,7 @@ class TimetableModel(QAbstractTableModel):
                         res = dest
                     else:
                         res = dest[:8] + ".." if len(dest) > 8 else dest
-                
+
                 self._dest_cache[train_id] = res
                 return res
             elif row >= len(self.row_headers): # 駅時刻行
@@ -1078,7 +1329,7 @@ class TimetableModel(QAbstractTableModel):
                         elif role == Qt.EditRole:
                             # 編集時は秒まで含めた完全な時刻を表示 (HH:MM:SS)
                             return full_time
-        
+
         if role in (Qt.DisplayRole, Qt.EditRole):
             num_rows_before_footer = len(self.row_headers) + len(self.station_rows)
             if row == num_rows_before_footer + 1:
@@ -1134,10 +1385,10 @@ class TimetableModel(QAbstractTableModel):
         route = self.project.routes.get(rid)
         if not route:
             return None, None
-        
+
         tbd = route.get("trains_by_diagram", {}).get(diagram_id, {})
         train_key = "inbound_trains" if direction == "inbound" else "outbound_trains"
-        
+
         d_train = tbd.get(train_key, {}).get(tid)
         m_train = route.get(train_key, {}).get(tid)
         return d_train, m_train
@@ -1810,6 +2061,7 @@ class TimetableModel(QAbstractTableModel):
                 self.update_data(self.route_id, self.diagram_id, self.direction)
             else:
                 for col in affected_cols:
+                    self._update_paint_cache_for_col(col)
                     self.dataChanged.emit(
                         self.index(0, col),
                         self.index(self.rowCount() - 1, col),

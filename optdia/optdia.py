@@ -196,13 +196,18 @@ class MainWindow(QMainWindow):
         self.main_tab_bar.currentChanged.connect(self._on_timetable_settings_changed)
         self.timetable_layout.addWidget(self.main_tab_bar)
 
-        # 時刻表テーブル
-        self.timetable_model = TimetableModel(self.project, self.history_manager)
-        self.timetable_model.set_auto_fill_enabled(self.auto_fill_action.isChecked())
-        self.timetable_model.set_adjust_later_enabled(self.adjust_later_action.isChecked())
-        self.timetable_model.dataChanged.connect(lambda: self.set_modified(True))
-        self.timetable_model.trainsReordered.connect(lambda: self.set_modified(True))
-        self.timetable_model.modelReset.connect(self._update_train_search_state)
+        # 時刻表テーブル（下り・上りで別々のモデルインスタンスを保持）
+        self.timetable_model_outbound = TimetableModel(self.project, self.history_manager)
+        self.timetable_model_inbound = TimetableModel(self.project, self.history_manager)
+        for m in (self.timetable_model_outbound, self.timetable_model_inbound):
+            m.set_auto_fill_enabled(self.auto_fill_action.isChecked())
+            m.set_adjust_later_enabled(self.adjust_later_action.isChecked())
+            m.dataChanged.connect(lambda: self.set_modified(True))
+            m.trainsReordered.connect(lambda: self.set_modified(True))
+            m.modelReset.connect(self._update_train_search_state)
+        self.timetable_model = self.timetable_model_outbound
+        self._timetable_scroll_pos = {"outbound": (0, 0), "inbound": (0, 0)}
+        self._prev_timetable_tab = 0
         self.timetable_view = TimetableView()
         self.timetable_view.setModel(self.timetable_model)
         self.timetable_view.selectionModel().currentChanged.connect(self._on_timetable_cell_current_changed)
@@ -850,12 +855,14 @@ class MainWindow(QMainWindow):
 
     def _on_auto_fill_triggered(self, checked: bool):
         """「同じ種別の列車から時刻を補完」チェックボックスのトリガーハンドラ"""
-        self.timetable_model.set_auto_fill_enabled(checked)
+        self.timetable_model_outbound.set_auto_fill_enabled(checked)
+        self.timetable_model_inbound.set_auto_fill_enabled(checked)
         self.app_settings.save_auto_fill_enabled(checked)
 
     def _on_adjust_later_triggered(self, checked: bool):
         """「発着時刻の変更時に後の駅の発着時刻も増減」チェックボックスのトリガーハンドラ"""
-        self.timetable_model.set_adjust_later_enabled(checked)
+        self.timetable_model_outbound.set_adjust_later_enabled(checked)
+        self.timetable_model_inbound.set_adjust_later_enabled(checked)
         self.app_settings.save_adjust_later_enabled(checked)
 
     def _on_auto_generate_train_number(self):
@@ -1022,7 +1029,8 @@ class MainWindow(QMainWindow):
         try:
             self.project = load_project(load_target_path)
             self.history_manager.clear()
-            self.timetable_model.project = self.project
+            self.timetable_model_outbound.project = self.project
+            self.timetable_model_inbound.project = self.project
             self.filepath = filepath
             self.has_modified_since_last_autobackup = False
             if is_restored_from_backup:
@@ -1171,9 +1179,29 @@ class MainWindow(QMainWindow):
         diagram_id = diagram_item.data(Qt.UserRole) if diagram_item else None
 
         # 方面の切り替え（「ダイヤグラム」「車両運用表」タブ選択時は仮に outbound と扱う）
+        if self._prev_timetable_tab in (0, 1) and self._prev_timetable_tab != tab_index:
+            prev_dir = "inbound" if self._prev_timetable_tab == 1 else "outbound"
+            self._timetable_scroll_pos[prev_dir] = (
+                self.timetable_view.horizontalScrollBar().value(),
+                self.timetable_view.verticalScrollBar().value(),
+            )
+        prev_tab = self._prev_timetable_tab
+        self._prev_timetable_tab = tab_index
+
         direction = "inbound" if tab_index == 1 else "outbound"
+        if tab_index in (0, 1):
+            target_model = self.timetable_model_inbound if tab_index == 1 else self.timetable_model_outbound
+            if self.timetable_model is not target_model:
+                self.timetable_model = target_model
+                self.timetable_view.setModel(self.timetable_model)
+                self.timetable_view.selectionModel().currentChanged.connect(self._on_timetable_cell_current_changed)
 
         self.timetable_model.update_data(route_id, diagram_id, direction)
+
+        if tab_index in (0, 1) and prev_tab != tab_index:
+            h_val, v_val = self._timetable_scroll_pos[direction]
+            self.timetable_view.horizontalScrollBar().setValue(h_val)
+            self.timetable_view.verticalScrollBar().setValue(v_val)
 
         if tab_index == 2:
             self._update_diagram_view(reset_scroll_pos=reset_scroll_pos)

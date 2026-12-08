@@ -30,183 +30,98 @@ class TimetableDelegate(QStyledItemDelegate):
         self._pen_selected.setWidth(1)
 
     def paint(self, painter, option, index):
-        row, model = index.row(), index.model()
+        row, col, model = index.row(), index.column(), index.model()
         num_headers = len(model.row_headers) if hasattr(model, 'row_headers') else 0
-
-        # 番線表示の設定確認
-        draw_track_box = False
-        track_short_name = ""
-        track_box_width = 15
-        
-        # 描画用オプションの作成（番線ボックスがある場合は右にずらす）
-        text_option = QStyleOptionViewItem(option)
-        self.initStyleOption(text_option, index)
-
-        # フッター行（連続する列車）の判定
         num_stations = len(model.station_rows) if hasattr(model, 'station_rows') else 0
         footer_row_idx = num_headers + num_stations
+
+        paint_cache = getattr(model, '_paint_cache', None)
+        if not paint_cache or col >= len(paint_cache) or row >= len(paint_cache[col]):
+            super().paint(painter, option, index)
+            return
+
+        display_str, text_color, bg_color, is_center_aligned, passenger_handling, track_str = paint_cache[col][row]
+
+        text_option = QStyleOptionViewItem(option)
+        self.initStyleOption(text_option, index)
+        text_option.text = ""
+        if bg_color is not None:
+            text_option.backgroundBrush = bg_color
+        style = text_option.widget.style() if text_option.widget else QApplication.style()
 
         # フッター行（連続する列車）の描画
         if row == footer_row_idx:
             painter.save()
-            style = text_option.widget.style() if text_option.widget else QApplication.style()
-            text_option.text = ""
             style.drawControl(QStyle.CE_ItemViewItem, text_option, painter)
 
-            # 連続する列車の描画
-            col = index.column()
-            if hasattr(model, 'train_ids') and col < len(model.train_ids):
-                route = model.project.routes.get(model.route_id) if hasattr(model, 'project') and model.route_id else None
-                if route:
-                    tbd = route.get("trains_by_diagram", {}).get(model.diagram_id, {})
-                    train_key = "inbound_trains" if model.direction == "inbound" else "outbound_trains"
-                    d_trains = tbd.get(train_key, {})
-                    train_id = model.train_ids[col]
-                    d_train = d_trains.get(train_id, {})
-                    subsequent_list = d_train.get("subsequent_trains") or []
-
-                    sub_lines = []
-                    for item in subsequent_list[:3]:
-                        s_rid, s_dir, s_tid = item.get("route_id"), item.get("direction"), item.get("train_id")
-                        if s_tid:
-                            s_route = model.project.routes.get(s_rid)
-                            if s_route:
-                                s_train_key = "inbound_trains" if s_dir == "inbound" else "outbound_trains"
-                                s_m_train = s_route.get(s_train_key, {}).get(s_tid)
-                                if s_m_train:
-                                    num = s_m_train.get("train_number") or "(番号なし)"
-                                    tt_id = s_m_train.get("train_type_id")
-                                    tt = model.project.train_types.get(tt_id) if hasattr(model, 'project') else None
-                                    color_str = tt.get("main_color", "#333333") if tt else "#333333"
-                                    sub_lines.append((num, QColor(color_str)))
-
-                    if sub_lines:
-                        line_h = painter.fontMetrics().height()
-                        total_h = len(sub_lines) * line_h
-                        start_y = option.rect.top() + (option.rect.height() - total_h) // 2
-                        for idx_line, (num_str, col_obj) in enumerate(sub_lines):
-                            line_rect = QRect(option.rect.left(), start_y + idx_line * line_h, option.rect.width(), line_h)
-                            painter.setPen(col_obj)
-                            painter.setFont(text_option.font)
-                            painter.drawText(line_rect, Qt.AlignCenter, num_str)
+            if display_str:
+                line_h = painter.fontMetrics().height()
+                total_h = len(display_str) * line_h
+                start_y = option.rect.top() + (option.rect.height() - total_h) // 2
+                painter.setFont(text_option.font)
+                for idx_line, (num_str, col_obj) in enumerate(zip(display_str, text_color)):
+                    line_rect = QRect(option.rect.left(), start_y + idx_line * line_h, option.rect.width(), line_h)
+                    painter.setPen(col_obj)
+                    painter.drawText(line_rect, Qt.AlignCenter, num_str)
 
             painter.setPen(self._color_border) # 右側の境界線
             painter.drawLine(option.rect.right(), option.rect.top(), option.rect.right(), option.rect.bottom())
-            # 下部の境界線も描画
             painter.drawLine(option.rect.left(), option.rect.bottom(), option.rect.right(), option.rect.bottom())
             painter.restore()
             return
 
-        # 未入力セルの記号判定
-        placeholder_symbol = None
-        placeholder_color = None
-        if row >= num_headers and row < footer_row_idx:
-            display_text = index.data(Qt.DisplayRole)
-            if not display_text:
-                # フォーカスや選択がない場合のみプレースホルダーを表示
-                if not (option.state & (QStyle.State_HasFocus | QStyle.State_Selected)):
-                    placeholder_symbol, placeholder_color = self._get_placeholder_info(index)
-
-        if row >= num_headers:
-            row_idx = row - num_headers
-            if 0 <= row_idx < len(model.station_rows):
-                station_id = model.row_station_ids[row] if hasattr(model, 'row_station_ids') and row < len(model.row_station_ids) else None
-                station_data = model.project.stations.get(station_id, {}) if station_id else {}
-                if station_data.get("show_track_name", False):
-                    draw_track_box = True
-                    # 時刻情報に対応する番線名を取得
-                    train_id = model.train_ids[index.column()]
-                    route = model.project.routes.get(model.route_id)
-                    if route:
-                        train_key = "inbound_trains" if model.direction == "inbound" else "outbound_trains"
-                        # 停車駅(stops)は運行系統が持つマスタ列車情報を参照する
-                        m_train = route.get(train_key, {}).get(train_id, {})
-                        stop_indices = m_train.get("_station_row_stop_indices")
-                        stop = None
-                        if stop_indices is not None and row_idx < len(stop_indices):
-                            stop_list_idx = stop_indices[row_idx]
-                            if stop_list_idx is not None:
-                                stops = m_train.get("stops")
-                                if stops and stop_list_idx < len(stops):
-                                    stop = stops[stop_list_idx]
-                        else:
-                            row_def = model.station_rows[row_idx]
-                            stop = next((s for s in m_train.get("stops", []) if s.get("stop_idx") == row_def["stop_idx"]), None)
-                        if stop:
-                            track_id = stop.get("track_id")
-                            track_data = station_data.get("tracks", {}).get(track_id)
-                            if track_data:
-                                track_short_name = track_data.get("track_short_name") or ""
-
-        if draw_track_box:
-            # 番線ボックスの描画（編集時のボタンと同じ外観）
+        # 番線ボックスの描画
+        if track_str is not None:
+            track_box_width = 15
             track_rect = QRect(option.rect.left(), option.rect.top(), track_box_width, option.rect.height())
-            painter.save() # 変更開始
-            painter.fillRect(track_rect, self._color_track_bg) # 背景色を #f7f7f7 に変更
-
+            painter.save()
+            painter.fillRect(track_rect, self._color_track_bg)
             painter.setPen(self._color_track_text)
             font = painter.font()
             font.setPointSize(10)
             painter.setFont(font)
-            painter.drawText(track_rect, Qt.AlignCenter, track_short_name)
+            painter.drawText(track_rect, Qt.AlignCenter, track_str)
             painter.restore()
-            
-            # 時刻テキストの描画範囲を右へオフセット
             text_option.rect.setLeft(option.rect.left() + track_box_width)
 
+        style.drawControl(QStyle.CE_ItemViewItem, text_option, painter)
+
         if row < num_headers:
-            style = text_option.widget.style() if text_option.widget else QApplication.style()
-            text_option.text = ""
-            style.drawControl(QStyle.CE_ItemViewItem, text_option, painter)
-            text = index.data(Qt.DisplayRole)
-            color = index.data(Qt.ForegroundRole)
-            if not isinstance(color, QColor): color = text_option.palette.text().color()
-            alignment = index.data(Qt.TextAlignmentRole) or Qt.AlignCenter
-            if row == 6:
-                alignment |= Qt.TextWordWrap
+            color = text_color if text_color is not None else (self._color_gray if row == 6 else text_option.palette.text().color())
+            alignment = Qt.AlignCenter | Qt.TextWordWrap if row == 6 else Qt.AlignCenter
             painter.save()
             painter.setPen(color)
             painter.setFont(text_option.font)
-            painter.drawText(text_option.rect, alignment, text)
+            painter.drawText(text_option.rect, alignment, display_str)
             painter.restore()
         else:
-            # セルの背景（選択ハイライトなど）を描画
-            style = text_option.widget.style() if text_option.widget else QApplication.style()
-            text_option.text = "" # テキストは後で手動描画する
-            style.drawControl(QStyle.CE_ItemViewItem, text_option, painter)
-
             painter.save()
-            if placeholder_symbol:
-                painter.setPen(placeholder_color or Qt.gray)
-                alignment = Qt.AlignCenter
-                # 番線ボックスの有無にかかわらず、セル本体の中央に描画する
-                painter.drawText(option.rect, alignment, placeholder_symbol)
-            else:
-                text = index.data(Qt.DisplayRole)
-                if text:
-                    color = index.data(Qt.ForegroundRole)
-                    if not isinstance(color, QColor): color = text_option.palette.text().color()
-                    alignment = index.data(Qt.TextAlignmentRole) or (Qt.AlignRight | Qt.AlignVCenter)
-                    if row == footer_row_idx + 1:
-                        alignment |= Qt.TextWordWrap
-                    painter.setPen(color)
+            if row < footer_row_idx:
+                if is_center_aligned:
+                    if not (option.state & (QStyle.State_HasFocus | QStyle.State_Selected)):
+                        painter.setPen(text_color or self._color_gray)
+                        painter.drawText(option.rect, Qt.AlignCenter, display_str)
+                else:
+                    painter.setPen(text_color or self._color_gray)
                     painter.setFont(text_option.font)
-                    painter.drawText(text_option.rect, alignment, text)
+                    painter.drawText(text_option.rect, Qt.AlignRight | Qt.AlignVCenter, display_str)
+            elif display_str:
+                painter.setPen(text_color or text_option.palette.text().color())
+                painter.setFont(text_option.font)
+                painter.drawText(text_option.rect, Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap, display_str)
             painter.restore()
 
         # 通過・運転停車の縦線描画
-        if row >= num_headers and row < footer_row_idx:
-            stop_type = index.data(StopTypeRole)
-            if stop_type in (0, -1):
-                if not (option.state & QStyle.State_HasFocus):
-                    painter.save()
-                    if stop_type == -1:  # 運転停車
-                        painter.setPen(self._pen_unplanned)
-                        x = option.rect.left() + 19
-                        painter.drawLine(x, option.rect.top(), x, option.rect.bottom())
-                    else:  # 通過
-                        painter.fillRect(option.rect.left() + 18, option.rect.top(), 2, option.rect.height(), self._color_gray)
-                    painter.restore()
+        if row >= num_headers and row < footer_row_idx and passenger_handling in (0, -1):
+            if not (option.state & QStyle.State_HasFocus):
+                painter.save()
+                if passenger_handling == -1:  # 運転停車
+                    painter.setPen(self._pen_unplanned)
+                    x = option.rect.left() + 19
+                    painter.drawLine(x, option.rect.top(), x, option.rect.bottom())
+                else:  # 通過
+                    painter.fillRect(option.rect.left() + 18, option.rect.top(), 2, option.rect.height(), self._color_gray)
+                painter.restore()
 
         painter.save()
         painter.setPen(self._color_border)
@@ -264,7 +179,7 @@ class TimetableDelegate(QStyledItemDelegate):
         elif row == 6: # 行き先
             # 入力内容（折り返し数）に関わらず、高さを1行分の2倍に固定
             size.setHeight(line_height * 2)
-        
+
         model = index.model()
         num_headers = len(model.row_headers) if hasattr(model, 'row_headers') else 0
         num_stations = len(model.station_rows) if hasattr(model, 'station_rows') else 0
@@ -279,7 +194,7 @@ class TimetableDelegate(QStyledItemDelegate):
     def editorEvent(self, event, model, option, index):
         row, model = index.row(), index.model()
         num_headers = len(model.row_headers) if hasattr(model, 'row_headers') else 0
-        
+
         # 番線表示エリア (左側15px) のクリック検知
         if event.type() == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton and row >= num_headers:
             if event.position().x() < option.rect.left() + 15:
@@ -296,7 +211,7 @@ class TimetableDelegate(QStyledItemDelegate):
         if event.type() == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton and index.row() == 4: # 種別・愛称行
             self._show_train_type_menu(index, model, option.widget)
             return True
-        
+
         num_stations = len(model.station_rows) if hasattr(model, 'station_rows') else 0
         footer_row_idx = num_headers + num_stations
         if event.type() == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton and index.row() == footer_row_idx: # 連続する列車行
@@ -362,6 +277,14 @@ class TimetableDelegate(QStyledItemDelegate):
         pos = widget.viewport().mapToGlobal(widget.visualRect(index).bottomLeft())
         picker.move(pos)
         picker.exec()
+        col = index.column()
+        if hasattr(model, '_update_paint_cache_for_col'):
+            model._update_paint_cache_for_col(col)
+        model.dataChanged.emit(
+            model.index(0, col),
+            model.index(model.rowCount() - 1, col),
+            [Qt.DisplayRole, Qt.BackgroundRole, Qt.ForegroundRole]
+        )
 
     def _show_diagram_picker_menu(self, index, model, widget):
         from timetable.dialogs import DiagramPicker
@@ -369,7 +292,7 @@ class TimetableDelegate(QStyledItemDelegate):
         target_cols = [idx.column() for idx in selected_indexes if idx.row() == index.row()]
         if index.column() not in target_cols:
             target_cols = [index.column()]
-        
+
         target_train_ids = [model.train_ids[col] for col in target_cols if 0 <= col < len(model.train_ids)]
         if not target_train_ids:
             return
@@ -421,7 +344,7 @@ class TimetableDelegate(QStyledItemDelegate):
         pos = widget.viewport().mapToGlobal(rect.topLeft())
         # セルの上側に表示されるよう、ポップアップの高さ(200px)分Y座標を引く
         picker.move(pos.x(), pos.y() - 200)
-        
+
         if picker.exec() == QDialog.Accepted:
             new_note = picker.get_text()
             model.setData(index, new_note, Qt.EditRole)
@@ -442,7 +365,7 @@ class TimetableDelegate(QStyledItemDelegate):
         config = model.full_stop_configs[row_def["stop_idx"]]
         station_id = config.get("station_id") or getattr(model.project, "station_entry_to_station_id", {}).get(config.get("station_entry_id"))
         station_data = model.project.stations.get(station_id, {})
-        
+
         # 現在の番線IDを取得
         train_id = model.train_ids[col]
         route = model.project.routes.get(model.route_id)
@@ -451,7 +374,7 @@ class TimetableDelegate(QStyledItemDelegate):
         m_train = route.get(train_key, {}).get(train_id, {})
         stop = next((s for s in m_train.get("stops", []) if s.get("stop_idx") == row_def["stop_idx"]), None)
         current_track_id = stop.get("track_id") if stop else None
-        
+
         picker = TrackPicker(widget, station_data, current_track_id)
         # 表示位置をセルの左下に合わせる
         rect = widget.visualRect(index)
@@ -473,7 +396,7 @@ class TimetableDelegate(QStyledItemDelegate):
         # 「運転日」行 (index 1) はクリックでダイアログを開くためエディタ不要
         # 「運用番号」行 (index 2) はデリゲートで処理するためエディタ不要
         # 上記の行は編集不可
-        if index.row() == 1 or index.row() == 2: 
+        if index.row() == 1 or index.row() == 2:
             return None
 
         if isinstance(editor, QLineEdit):
@@ -501,141 +424,3 @@ class TimetableDelegate(QStyledItemDelegate):
             QTimer.singleShot(0, lambda: view.move_to_next_cell_and_edit(r, c))
             return True
         return super().eventFilter(obj, event)
-
-    def _get_train_placeholder_cache(self, model, col):
-        """列車ごとのプレースホルダー（記号・色）計算結果をキャッシュして返す。"""
-        if col < 0 or col >= len(model.train_ids):
-            return None
-        train_id = model.train_ids[col]
-        route = model.project.routes.get(model.route_id)
-        if not route:
-            return None
-        train_key = "inbound_trains" if model.direction == "inbound" else "outbound_trains"
-        m_train = route.get(train_key, {}).get(train_id)
-        if not m_train:
-            return None
-
-        # キャッシュ済みなら再利用
-        cached = m_train.get("_placeholder_cache")
-        if cached is not None:
-            return cached
-
-        # model.py で事前計算された _timed_stop_indices があればそれを利用
-        timed_indices = m_train.get("_timed_stop_indices")
-        if timed_indices is None:
-            stops = m_train.get("stops", [])
-            timed_indices = {s["stop_idx"] for s in stops if s.get("arrival_time") or s.get("departure_time")}
-
-        full_stops = model.full_stop_configs
-        red_color = QColor("#cc3333")
-
-        cache = {}
-        if not timed_indices:
-            # 全駅未入力の場合は全駅「・・」(グレー)
-            cache = {"default": ("・・", None)}
-            m_train["_placeholder_cache"] = cache
-            return cache
-
-        first_idx = min(timed_indices)
-        last_idx = max(timed_indices)
-
-        # 飛ばされたセグメントの判定に必要な情報を事前収集
-        segments_with_time = set()
-        for t_idx in timed_indices:
-            if t_idx < len(full_stops):
-                segments_with_time.add(full_stops[t_idx]["segment_id"])
-
-        skipped_seg_ids = set()
-        timed_boundary_station_ids = set()
-        seg_boundary_station_map = {}
-
-        if len(segments_with_time) > 1:
-            all_segment_ids_ordered = []
-            seen_segs = set()
-            for cfg in full_stops:
-                seg_id = cfg["segment_id"]
-                if seg_id not in seen_segs:
-                    all_segment_ids_ordered.append(seg_id)
-                    seen_segs.add(seg_id)
-
-            timed_seg_positions = sorted(
-                all_segment_ids_ordered.index(sid) for sid in segments_with_time
-                if sid in all_segment_ids_ordered
-            )
-
-            if timed_seg_positions[-1] - timed_seg_positions[0] + 1 != len(timed_seg_positions):
-                first_pos = timed_seg_positions[0]
-                last_pos = timed_seg_positions[-1]
-                skipped_seg_ids = {
-                    all_segment_ids_ordered[i]
-                    for i in range(first_pos, last_pos + 1)
-                    if all_segment_ids_ordered[i] not in segments_with_time
-                }
-
-                for cfg in full_stops:
-                    sid = cfg.get("station_id")
-                    if cfg["segment_id"] in segments_with_time:
-                        if (cfg.get("is_segment_start") or cfg.get("is_segment_end")) and sid:
-                            timed_boundary_station_ids.add(sid)
-                    elif cfg["segment_id"] in skipped_seg_ids:
-                        seg_id = cfg["segment_id"]
-                        if seg_id not in seg_boundary_station_map:
-                            seg_boundary_station_map[seg_id] = [None, None]
-                        if cfg.get("is_segment_start"):
-                            seg_boundary_station_map[seg_id][0] = sid
-                        if cfg.get("is_segment_end"):
-                            seg_boundary_station_map[seg_id][1] = sid
-
-        # セグメント範囲の特定と各駅stop_idxごとの記号・色を事前解決
-        # セグメント単位で any_in_segment を計算
-        segment_has_time = {}
-        for cfg in full_stops:
-            s_id = cfg["segment_id"]
-            if s_id not in segment_has_time:
-                segment_has_time[s_id] = (s_id in segments_with_time)
-
-        for stop_idx, cfg in enumerate(full_stops):
-            if stop_idx <= first_idx or stop_idx >= last_idx:
-                sym = "・・"
-                color = None
-            else:
-                s_id = cfg.get("segment_id")
-                has_time = segment_has_time.get(s_id, False)
-                is_boundary = bool(cfg.get("is_segment_start") or cfg.get("is_segment_end"))
-
-                if has_time:
-                    sym = "ﾚ"
-                    color = red_color if is_boundary else None
-                else:
-                    sym = "| |"
-                    is_pipe_red = False
-                    if is_boundary and (s_id in skipped_seg_ids):
-                        b_start, b_end = seg_boundary_station_map.get(s_id, (None, None))
-                        if b_start in timed_boundary_station_ids and b_end in timed_boundary_station_ids:
-                            is_pipe_red = True
-                    color = red_color if is_pipe_red else None
-
-            cache[stop_idx] = (sym, color)
-
-        m_train["_placeholder_cache"] = cache
-        return cache
-
-    def _get_placeholder_info(self, index):
-        """セルインデックスに対するプレースホルダー記号と色を (symbol, color) で返す。"""
-        model = index.model()
-        row, col = index.row(), index.column()
-        num_headers = len(model.row_headers)
-        row_idx = row - num_headers
-        if not (0 <= row_idx < len(model.station_rows)):
-            return None, None
-
-        row_def = model.station_rows[row_idx]
-        stop_idx = row_def["stop_idx"]
-
-        cache = self._get_train_placeholder_cache(model, col)
-        if not cache:
-            return None, None
-
-        if "default" in cache:
-            return cache["default"]
-        return cache.get(stop_idx, (None, None))
