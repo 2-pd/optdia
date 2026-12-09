@@ -1,4 +1,5 @@
 import copy
+import math
 import re
 from typing import Optional, List, Dict, Any
 from collections import defaultdict
@@ -7,10 +8,12 @@ from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QComboBox, QSpinBox, QTableWidget, QTableWidgetItem,
     QPushButton, QHeaderView, QMessageBox, QWidget, QListWidget, QListWidgetItem,
-    QFrame, QCheckBox, QTextEdit, QScrollArea
+    QFrame, QCheckBox, QTextEdit, QScrollArea,
+    QRadioButton, QButtonGroup, QDialogButtonBox, QProgressDialog, QApplication,
+    QGridLayout
 )
-from PySide6.QtCore import Qt, QSize, QPoint
-from PySide6.QtGui import QColor
+from PySide6.QtCore import Qt, QSize, QPoint, QRectF, QMarginsF
+from PySide6.QtGui import QColor, QPdfWriter, QPageSize, QPageLayout, QPainter
 
 from core.project import OptDiaProject, generate_random_id
 from core.events import (
@@ -25,6 +28,7 @@ from core.history_manager import HistoryManager
 from common.gui_utils import HtmlDelegate
 from dialogs.operation import VehicleOperationEditorDialog
 from timetable.dialogs import DragDropListWidget, OperationItemWidget
+from .scene import DiagramHeaderScene, DiagramStationScene, DiagramScene
 
 
 def _format_time(text: str) -> Optional[str]:
@@ -1855,6 +1859,323 @@ class AddShuntingOperationDialog(QDialog):
         if self.history_manager and events_to_push:
             self.history_manager.push_events(events_to_push)
 
+        self.accept()
+
+
+class ExportDiagramPdfDialog(QDialog):
+    """運行ダイヤグラムをPDFにエクスポートするダイアログ"""
+
+    def __init__(
+        self,
+        filepath: str,
+        header_scene,
+        station_scene,
+        diagram_scene,
+        parent=None,
+    ):
+        super().__init__(parent)
+        self.filepath = filepath
+        self.header_scene = header_scene
+        self.station_scene = station_scene
+        self.diagram_scene = diagram_scene
+
+        self.setWindowTitle("運行ダイヤグラムをPDFにエクスポート")
+        self.resize(480, 640)
+
+        layout = QVBoxLayout(self)
+
+        # 1. 用紙設定
+        layout.addWidget(QLabel("用紙設定:"))
+        paper_layout = QHBoxLayout()
+        paper_layout.addSpacing(10)
+
+        self.paper_size_combo = QComboBox()
+        self.paper_size_combo.addItem("A4", QPageSize.PageSizeId.A4)
+        self.paper_size_combo.addItem("JIS B4", QPageSize.PageSizeId.JisB4)
+        self.paper_size_combo.addItem("A3", QPageSize.PageSizeId.A3)
+        self.paper_size_combo.setCurrentText("A4")
+        paper_layout.addWidget(self.paper_size_combo)
+        paper_layout.addSpacing(20)
+
+        self.orientation_group = QButtonGroup(self)
+        self.portrait_radio = QRadioButton("縦")
+        self.landscape_radio = QRadioButton("横")
+        self.landscape_radio.setChecked(True)
+        self.orientation_group.addButton(self.portrait_radio)
+        self.orientation_group.addButton(self.landscape_radio)
+        paper_layout.addWidget(self.portrait_radio)
+        paper_layout.addWidget(self.landscape_radio)
+        paper_layout.addStretch()
+
+        layout.addLayout(paper_layout)
+        layout.addSpacing(10)
+
+        # 2 解像度
+        layout.addWidget(QLabel("解像度:"))
+        dpi_layout = QHBoxLayout()
+        dpi_layout.addSpacing(10)
+        self.dpi_spin = QSpinBox()
+        self.dpi_spin.setRange(10, 1000)
+        self.dpi_spin.setValue(150)
+        self.dpi_spin.setSuffix("dpi")
+        self.dpi_spin.setFixedWidth(self.dpi_spin.sizeHint().width())
+        dpi_layout.addWidget(self.dpi_spin)
+        dpi_layout.addStretch()
+        layout.addLayout(dpi_layout)
+        layout.addSpacing(10)
+
+        # 3. 余白
+        layout.addWidget(QLabel("余白:"))
+        margin_outer_layout = QHBoxLayout()
+        margin_outer_layout.addSpacing(10)
+        margin_grid = QGridLayout()
+
+        def _create_margin_widget(label_text: str):
+            w = QWidget()
+            hl = QHBoxLayout(w)
+            hl.setContentsMargins(0, 0, 0, 0)
+            hl.addWidget(QLabel(label_text))
+            spin = QSpinBox()
+            spin.setRange(0, 50)
+            spin.setValue(10)
+            spin.setSuffix("mm")
+            hl.addWidget(spin)
+            return w, spin
+
+        top_w, self.margin_top_spin = _create_margin_widget("上")
+        left_w, self.margin_left_spin = _create_margin_widget("左")
+        right_w, self.margin_right_spin = _create_margin_widget("右")
+        bottom_w, self.margin_bottom_spin = _create_margin_widget("下")
+
+        margin_grid.addWidget(top_w, 0, 1, Qt.AlignmentFlag.AlignCenter)
+        margin_grid.addWidget(left_w, 1, 0, Qt.AlignmentFlag.AlignCenter)
+        margin_grid.addWidget(right_w, 1, 2, Qt.AlignmentFlag.AlignCenter)
+        margin_grid.addWidget(bottom_w, 2, 1, Qt.AlignmentFlag.AlignCenter)
+
+        margin_outer_layout.addLayout(margin_grid)
+        margin_outer_layout.addStretch()
+
+        layout.addLayout(margin_outer_layout)
+        layout.addSpacing(10)
+
+        # 4 出力範囲
+        layout.addWidget(QLabel("出力範囲:"))
+        range_layout = QHBoxLayout()
+        range_layout.addSpacing(10)
+
+        self.start_hour_spin = QSpinBox()
+        self.start_hour_spin.setRange(0, 36)
+        self.start_hour_spin.setValue(4)
+        self.start_hour_spin.setSuffix("時")
+        range_layout.addWidget(self.start_hour_spin)
+
+        range_layout.addWidget(QLabel("〜"))
+
+        self.end_hour_spin = QSpinBox()
+        self.end_hour_spin.setRange(0, 36)
+        self.end_hour_spin.setValue(28)
+        self.end_hour_spin.setSuffix("時")
+        range_layout.addWidget(self.end_hour_spin)
+        range_layout.addStretch()
+
+        layout.addLayout(range_layout)
+        layout.addSpacing(10)
+
+        # 5. 1ページに出力する時間
+        layout.addWidget(QLabel("1ページに出力する時間:"))
+        hours_layout = QHBoxLayout()
+        hours_layout.addSpacing(10)
+
+        self.hours_per_page_spin = QSpinBox()
+        self.hours_per_page_spin.setRange(1, 12)
+        self.hours_per_page_spin.setValue(3)
+        self.hours_per_page_spin.setSuffix("時間")
+        hours_layout.addWidget(self.hours_per_page_spin)
+        hours_layout.addStretch()
+
+        layout.addLayout(hours_layout)
+        layout.addSpacing(20)
+
+        # 6. 2ページ目以降にも駅名を出力するか否か
+        self.repeat_stations_check = QCheckBox("2ページ目以降にも駅名を出力する")
+        self.repeat_stations_check.setChecked(True)
+        layout.addWidget(self.repeat_stations_check)
+        layout.addSpacing(20)
+
+        # 注意書きラベル
+        note_label = QLabel(
+            "出力されるダイヤグラムの高さは用紙設定に合わせて自動調整されます。\n"
+            "列車のフィルタリングや発着番線占有表の表示状態は現在表示中の通りに出力されます。"
+        )
+        note_label.setWordWrap(True)
+        note_label.setProperty("class", "informational_text")
+        layout.addWidget(note_label)
+
+        layout.addStretch()
+
+        # 7. OK / キャンセルボタン
+        btn_layout = QHBoxLayout()
+        btn_layout.addStretch()
+        self.btn_ok = QPushButton("OK")
+        self.btn_cancel = QPushButton("キャンセル")
+        self.btn_ok.clicked.connect(self._on_export)
+        self.btn_cancel.clicked.connect(self.reject)
+        self.btn_ok.setProperty("class", "ok_button")
+        btn_layout.addWidget(self.btn_ok)
+        btn_layout.addWidget(self.btn_cancel)
+        layout.addLayout(btn_layout)
+
+    def _on_export(self):
+        """設定に従って運行ダイヤグラムをPDFに出力する"""
+        page_size_id = self.paper_size_combo.currentData()
+        orientation = (
+            QPageLayout.Orientation.Portrait
+            if self.portrait_radio.isChecked()
+            else QPageLayout.Orientation.Landscape
+        )
+        dpi = self.dpi_spin.value()
+        margin_top = self.margin_top_spin.value()
+        margin_left = self.margin_left_spin.value()
+        margin_right = self.margin_right_spin.value()
+        margin_bottom = self.margin_bottom_spin.value()
+        start_hour = self.start_hour_spin.value()
+        end_hour = self.end_hour_spin.value()
+        hours_per_page = self.hours_per_page_spin.value()
+        repeat_stations = self.repeat_stations_check.isChecked()
+
+        if start_hour >= end_hour:
+            QMessageBox.warning(
+                self,
+                "エラー",
+                "出力範囲の開始時刻は終了時刻より前の時刻を指定してください。",
+            )
+            return
+
+        page_layout = QPageLayout(
+            QPageSize(page_size_id),
+            orientation,
+            QMarginsF(margin_left, margin_top, margin_right, margin_bottom),
+            QPageLayout.Unit.Millimeter,
+        )
+        paint_rect = page_layout.paintRectPixels(dpi)
+        page_w = float(paint_rect.width())
+        page_h = float(paint_rect.height())
+
+        header_h = float(DiagramHeaderScene.HEADER_HEIGHT)
+        station_w = float(DiagramStationScene.STATION_WIDTH)
+        avail_w = page_w - station_w
+        avail_h = page_h - header_h
+
+        if avail_w <= 0 or avail_h <= 0:
+            QMessageBox.warning(
+                self,
+                "エラー",
+                "設定されたDPIでは内容が収まりません。解像度を上げるか、用紙サイズ・余白を見直してください。",
+            )
+            return
+
+        project = getattr(self.diagram_scene, "project", None)
+        selected_target = getattr(self.diagram_scene, "selected_target", None)
+        route_id = getattr(self.diagram_scene, "route_id", None)
+        diagram_id = getattr(self.diagram_scene, "diagram_id", None)
+        filter_train_type_id = getattr(self.diagram_scene, "filter_train_type_id", None)
+        filter_train_type_ids = getattr(self.diagram_scene, "filter_train_type_ids", None)
+        filter_operation_ids = getattr(self.diagram_scene, "filter_operation_ids", None)
+        show_track_allocation_chart = getattr(self.diagram_scene, "show_track_allocation_chart", False)
+        filter_direction = getattr(self.diagram_scene, "filter_direction", "both")
+
+        scale_x = avail_w / (hours_per_page * 60.0)
+        export_diagram_scene = DiagramScene(scale_x=scale_x)
+        auto_scale_y = export_diagram_scene.calculate_auto_scale_y(
+            int(avail_h),
+            project,
+            selected_target,
+            route_id,
+            show_track_allocation_chart=show_track_allocation_chart,
+        )
+        if auto_scale_y is None or auto_scale_y <= 0:
+            QMessageBox.warning(
+                self,
+                "エラー",
+                "設定されたDPIでは内容が収まりません。解像度を上げるか、用紙サイズ・余白を見直してください。",
+            )
+            return
+
+        progress_dialog = QProgressDialog("PDFファイルを出力しています...", None, 0, 0, self)
+        progress_dialog.setWindowTitle("運行ダイヤグラムをPDFにエクスポート")
+        progress_dialog.setWindowModality(Qt.WindowModality.WindowModal)
+        progress_dialog.setCancelButton(None)
+        progress_dialog.show()
+        QApplication.processEvents()
+
+        try:
+            export_diagram_scene.set_scales(scale_x, auto_scale_y)
+            stations_data = export_diagram_scene.update_diagram(
+                project,
+                selected_target,
+                route_id,
+                diagram_id,
+                filter_train_type_id=filter_train_type_id,
+                filter_train_type_ids=filter_train_type_ids,
+                filter_operation_ids=filter_operation_ids,
+                show_track_allocation_chart=show_track_allocation_chart,
+                filter_direction=filter_direction,
+            )
+
+            export_header_scene = DiagramHeaderScene(scale_x=scale_x)
+            export_station_scene = DiagramStationScene()
+            export_station_scene.update_stations(project, stations_data)
+
+            pdf_writer = QPdfWriter(self.filepath)
+            pdf_writer.setResolution(dpi)
+            pdf_writer.setPageLayout(page_layout)
+
+            painter = QPainter(pdf_writer)
+            if not painter.isActive():
+                progress_dialog.close()
+                QMessageBox.critical(self, "エラー", "PDFファイルへの書き込みに失敗しました。")
+                return
+
+            try:
+                painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+                page_hours_w = float(hours_per_page * 60 * scale_x)
+                diagram_h = avail_h
+
+                target_header_rect = QRectF(station_w, 0.0, avail_w, header_h)
+                target_station_rect = QRectF(0.0, header_h, station_w, diagram_h)
+                target_diagram_rect = QRectF(station_w, header_h, avail_w, diagram_h)
+
+                total_hours = end_hour - start_hour
+                num_pages = math.ceil(total_hours / hours_per_page)
+
+                for page_idx in range(num_pages):
+                    if page_idx > 0:
+                        pdf_writer.newPage()
+
+                    page_start_hour = start_hour + page_idx * hours_per_page
+                    src_x = float(page_start_hour * 60 * scale_x)
+
+                    # 上部: 時刻ヘッダー
+                    src_header_rect = QRectF(src_x, 0.0, page_hours_w, header_h)
+                    export_header_scene.render(painter, target_header_rect, src_header_rect)
+
+                    # 左側: 駅名（1ページ目、または「2ページ目以降にも駅名を出力する」がチェックされている場合）
+                    if page_idx == 0 or repeat_stations:
+                        src_station_rect = QRectF(0.0, 0.0, station_w, diagram_h)
+                        export_station_scene.render(painter, target_station_rect, src_station_rect)
+
+                    # 中央: ダイヤグラム本体
+                    src_diagram_rect = QRectF(src_x, 0.0, page_hours_w, diagram_h)
+                    export_diagram_scene.render(painter, target_diagram_rect, src_diagram_rect)
+
+                    QApplication.processEvents()
+            finally:
+                painter.end()
+        finally:
+            progress_dialog.close()
+
+        QMessageBox.information(self, "完了", "PDFファイルの出力が完了しました")
         self.accept()
 
 

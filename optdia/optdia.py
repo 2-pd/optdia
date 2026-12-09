@@ -38,6 +38,7 @@ from timetable.delegate import TimetableDelegate
 from timetable.dialogs import AutoGenerateTrainNumberDialog
 from timeline.view import TimelineView, TimelineHeaderView
 from diagram.view import DiagramView, DiagramHeaderView, DiagramStationView
+from diagram.dialogs import ExportDiagramPdfDialog
 
 # メインウィンドウ
 class MainWindow(QMainWindow):
@@ -767,6 +768,8 @@ class MainWindow(QMainWindow):
         save_as_action.setShortcut("Ctrl+Shift+S")
         save_as_action.triggered.connect(self._on_save_as_project)
         file_menu.addSeparator()
+        export_diagram_pdf_action = file_menu.addAction("運行ダイヤグラムをPDFにエクスポート")
+        export_diagram_pdf_action.triggered.connect(self._on_export_diagram_pdf)
         import_csv_action = file_menu.addAction("時刻表をCSVからインポート")
         import_csv_action.triggered.connect(self._on_import_csv)
         export_csv_action = file_menu.addAction("時刻表をCSVにエクスポート")
@@ -988,6 +991,40 @@ class MainWindow(QMainWindow):
                 self._update_window_title()
                 self.app_settings.add_recent_file(filepath)
                 self._update_recent_files_menu()
+
+    def _on_export_diagram_pdf(self):
+        """運行ダイヤグラムをPDFにエクスポートする"""
+        is_diagram_visible = (
+            self.right_stack.currentWidget() == self.timetable_page
+            and self.timetable_content_stack.currentWidget() == self.diagram_area_widget
+        )
+        if not is_diagram_visible:
+            QMessageBox.warning(
+                self,
+                "エラー",
+                "この機能は運行ダイヤグラムを表示した状態でしか実行できません",
+            )
+            return
+
+        filepath, _ = QFileDialog.getSaveFileName(
+            self,
+            "運行ダイヤグラムをPDFにエクスポート",
+            "",
+            "PDFファイル (*.pdf)",
+        )
+        if not filepath:
+            return
+        if not filepath.lower().endswith(".pdf"):
+            filepath += ".pdf"
+
+        dialog = ExportDiagramPdfDialog(
+            filepath=filepath,
+            header_scene=self.diagram_header_view.scene,
+            station_scene=self.diagram_station_view.scene,
+            diagram_scene=self.diagram_view.scene,
+            parent=self,
+        )
+        dialog.exec()
 
     def _on_import_csv(self):
         """時刻表をCSVからインポートする"""
