@@ -194,7 +194,7 @@ class MainWindow(QMainWindow):
         self.main_tab_bar.addTab(QIcon(":/assets/timeline.png"), "車両運用表")
         self.main_tab_bar.setExpanding(False)
         self.main_tab_bar.setObjectName("main_tab_bar")
-        self.main_tab_bar.currentChanged.connect(self._on_timetable_settings_changed)
+        self.main_tab_bar.currentChanged.connect(lambda: self._on_timetable_settings_changed(reset_scroll_pos=False))
         self.timetable_layout.addWidget(self.main_tab_bar)
 
         # 時刻表テーブル（下り・上りで別々のモデルインスタンスを保持）
@@ -1241,6 +1241,9 @@ class MainWindow(QMainWindow):
             self.timetable_view.verticalScrollBar().setValue(v_val)
 
         if tab_index == 2:
+            if not getattr(self, "_diagram_initialized", False):
+                reset_scroll_pos = True
+                self._diagram_initialized = True
             self._update_diagram_view(reset_scroll_pos=reset_scroll_pos)
         elif tab_index == 3:
             self._update_op_group_combo()

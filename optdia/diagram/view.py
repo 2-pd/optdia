@@ -116,7 +116,19 @@ class DiagramView(QGraphicsView):
             QToolTip.showText(event.globalPos(), tooltip_text, self)
             return
 
-        # 2. 列車のパスにホバーしているか判定
+        # 2. 発着番線占有表の水平線分・点線にホバーしているか判定
+        track_segs = self.scene.get_track_allocation_segments_at(scene_pos.x(), scene_pos.y(), tolerance=5.0)
+        if track_segs:
+            seg = track_segs[0]
+            op_id = seg.get("operation_id")
+            diag_id = seg.get("diagram_id") or diagram_id
+            op_info = project.diagrams.get(diag_id, {}).get("operations", {}).get(op_id, {}) if diag_id and op_id else {}
+            op_num = op_info.get("operation_number", op_id or "")
+            if op_num:
+                QToolTip.showText(event.globalPos(), str(op_num), self)
+                return
+
+        # 3. 列車のパスまたは折り返し接続パスにホバーしているか判定
         rect = QRectF(scene_pos.x() - 4.0, scene_pos.y() - 4.0, 8.0, 8.0)
         items = [i for i in self.scene.items(rect) if isinstance(i, QGraphicsPathItem)]
         if items:
@@ -156,6 +168,17 @@ class DiagramView(QGraphicsView):
                 tooltip_text = f"{train_number} ({tt_short}{named_str})\n{op_nums_str} {car_count}両\n{note}"
                 QToolTip.showText(event.globalPos(), tooltip_text, self)
                 return
+
+            for item in items:
+                data = item.data(Qt.UserRole)
+                if isinstance(data, dict) and data.get("type") == "turnaround_connection":
+                    op_id = data.get("operation_id")
+                    diag_id = data.get("diagram_id") or diagram_id
+                    op_info = project.diagrams.get(diag_id, {}).get("operations", {}).get(op_id, {}) if diag_id and op_id else {}
+                    op_num = op_info.get("operation_number", op_id or "")
+                    if op_num:
+                        QToolTip.showText(event.globalPos(), str(op_num), self)
+                        return
 
         QToolTip.hideText()
 
