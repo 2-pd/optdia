@@ -74,7 +74,7 @@ class ColorPickerWidget(QWidget):
         top_layout.setSpacing(6)
 
         self.color_square = ClickableColorLabel()
-        self.color_square.setFixedSize(30, 30)
+        self.color_square.setFixedSize(45, 30)
         self.color_square.setStyleSheet("border: 1px solid #cccccc;")
         self.color_square.clicked.connect(self._open_color_dialog)
         top_layout.addWidget(self.color_square)
@@ -83,8 +83,8 @@ class ColorPickerWidget(QWidget):
         self.color_button.clicked.connect(self._open_color_dialog)
         top_layout.addWidget(self.color_button)
 
-        self.warning_label = QLabel()
-        self.warning_label.setStyleSheet("color: #cc6600;")
+        self.warning_label = ClickableColorLabel()
+        self.warning_label.clicked.connect(self._open_simulation_dialog)
         top_layout.addWidget(self.warning_label)
         top_layout.addStretch()
 
@@ -133,7 +133,7 @@ class ColorPickerWidget(QWidget):
 
     def _update_display(self, color_hex: str):
         self.color_button.setText(color_hex)
-        self.color_square.setPixmap(create_color_square_pixmap(color_hex, size=30))
+        self.color_square.setPixmap(create_color_square_pixmap(color_hex, size=30, simulate_cvd=True))
         self._update_warning(color_hex)
 
     def _calculate_relative_luminance(self, color: QColor) -> float:
@@ -172,7 +172,24 @@ class ColorPickerWidget(QWidget):
                 if contrast_with_black < 3.0:
                     warning_text = "【注意】選択中の色は明度が低すぎます"
 
-        self.warning_label.setText(warning_text)
+        if warning_text:
+            self.warning_label.setStyleSheet("text-decoration: underline; color: #cc6600;")
+            self.warning_label.setText(warning_text)
+        else:
+            self.warning_label.setStyleSheet("text-decoration: underline;")
+            self.warning_label.setText("色覚特性のシミュレーション")
+
+    def _open_simulation_dialog(self):
+        if not self.isEnabled():
+            return
+        from dialogs.color_simulation import ColorSimulationDialog
+        dlg = ColorSimulationDialog(
+            self._current_color,
+            target_is_foreground=self._target_is_foreground,
+            parent=self,
+        )
+        dlg.colorApplied.connect(self._apply_and_save_color)
+        dlg.exec()
 
     def _open_color_dialog(self):
         if not self.isEnabled():
@@ -470,7 +487,8 @@ class HelpLabel(QLabel):
             if self.rect().contains(event.position().toPoint()):
                 global_pos = event.globalPosition().toPoint()
                 QTimer.singleShot(
-                    50, QToolTip.showText(global_pos, self._help_text, self, self.rect())
+                    50,
+                    lambda: QToolTip.showText(global_pos, self._help_text, self, self.rect()),
                 )
 
         super().mouseReleaseEvent(event)
