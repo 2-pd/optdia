@@ -1,5 +1,5 @@
 import re
-from PySide6.QtCore import Qt, Signal, QRect, QModelIndex
+from PySide6.QtCore import Qt, Signal, QRect, QModelIndex, QTimer
 from PySide6.QtGui import QColor, QPainter, QFont, QFontMetrics, QIcon, QPen, QPalette, QKeySequence, QActionGroup
 from PySide6.QtWidgets import QHeaderView, QStyleOptionHeader, QStyle, QTableView, QSizePolicy, QVBoxLayout, QLabel, QMenu, QDialog, QAbstractItemView
 from .model import StopTypeRole
@@ -23,6 +23,14 @@ class TimetableVerticalHeader(QHeaderView):
         self.setSectionsClickable(True)
         self.section_mouse_pressed.connect(self._on_section_clicked)
         self._section_cache = {}
+        self._color_current_bg = QColor("#dddddd")
+        self._color_border = QColor("#dddddd")
+        self._color_gray = QColor("#999999")
+        self._normal_font = QFont(self.font())
+        self._normal_font.setBold(False)
+        self._bold_font = QFont(self.font())
+        self._bold_font.setBold(True)
+        self._fm_normal = QFontMetrics(self._normal_font)
 
     def mousePressEvent(self, event):
         # クリックされた位置のセクション（列または行）のインデックスを取得
@@ -167,7 +175,7 @@ class TimetableVerticalHeader(QHeaderView):
 
         data = {
             'is_station_row': is_station_row,
-            'line_color_hex': line_color_hex,
+            'line_color': QColor(line_color_hex) if line_color_hex else None,
             'display_text': display_text,
             'text_alignment': text_alignment,
             'is_signal': is_signal,
@@ -180,6 +188,14 @@ class TimetableVerticalHeader(QHeaderView):
         }
         if not hasattr(self, '_section_cache'):
             self._section_cache = {}
+        self._color_current_bg = QColor("#dddddd")
+        self._color_border = QColor("#dddddd")
+        self._color_gray = QColor("#999999")
+        self._normal_font = QFont(self.font())
+        self._normal_font.setBold(False)
+        self._bold_font = QFont(self.font())
+        self._bold_font.setBold(True)
+        self._fm_normal = QFontMetrics(self._normal_font)
         self._section_cache[cache_key] = data
         return data
 
@@ -190,30 +206,25 @@ class TimetableVerticalHeader(QHeaderView):
             return
 
         painter.save()
-        option_header = QStyleOptionHeader()
-        option_header.initFrom(self)
-        option_header.rect = rect
-        option_header.section = logicalIndex
-        option_header.orientation = self.orientation()
-        option_header.text = ""
 
         # フォーカスされている（カレントセルがある）行の背景色を #dddddd にする
         view = self.parent()
         is_current = view and view.currentIndex().isValid() and view.currentIndex().row() == logicalIndex
-        bg_color = QColor("#dddddd") if is_current else option_header.palette.button().color()
+        palette = self.palette()
+        bg_color = self._color_current_bg if is_current else palette.button().color()
 
         # 標準のヘッダー描画(CE_Header)を使うと上下に線が出るため、背景と右側の境界線を個別に描画する
         # これにより上下の枠線が非表示になる
         painter.fillRect(rect, bg_color)
-        painter.setPen(QColor("#dddddd"))
+        painter.setPen(self._color_border)
         painter.drawLine(rect.right(), rect.top(), rect.right(), rect.bottom())
 
-        base_font = painter.font()
-        fm_normal = QFontMetrics(base_font)
+        base_font = self._normal_font
+        fm_normal = self._fm_normal
         sec_data = self._get_section_render_data(model, logicalIndex, base_font, fm_normal)
 
-        if sec_data['line_color_hex']:
-            painter.fillRect(rect.left(), rect.top(), 6, rect.height(), QColor(sec_data['line_color_hex']))
+        if sec_data['line_color']:
+            painter.fillRect(rect.left(), rect.top(), 6, rect.height(), sec_data['line_color'])
 
         trailing_space_width = fm_normal.horizontalAdvance(" ")
         text_left_padding, text_right_padding = 8, 4
@@ -221,18 +232,16 @@ class TimetableVerticalHeader(QHeaderView):
                                rect.width() - text_left_padding - text_right_padding - trailing_space_width, rect.height())
 
         painter.setFont(base_font)
-        painter.setPen(option_header.palette.buttonText().color())
+        painter.setPen(palette.buttonText().color())
 
         if sec_data['is_signal']:
-            painter.setPen(Qt.gray)
+            painter.setPen(self._color_gray)
 
         if sec_data['is_major']:
             total_text_width = sec_data['station_name_width'] + sec_data['space_width'] + sec_data['suffix_width']
             start_x = text_draw_rect.right() - total_text_width
 
-            bold_font = QFont(base_font)
-            bold_font.setBold(True)
-            painter.setFont(bold_font)
+            painter.setFont(self._bold_font)
             painter.drawText(start_x, text_draw_rect.top(), sec_data['station_name_width'], text_draw_rect.height(),
                              Qt.AlignRight | Qt.AlignVCenter, sec_data['station_name_part'])
             if sec_data['suffix_part']:
@@ -256,6 +265,15 @@ class TimetableHorizontalHeader(QHeaderView):
         self.setSectionsClickable(True)
 
         self.draggable_icon = QIcon(":/assets/draggable.png")
+        self._color_bg = QColor("#f7f7f7")
+        self._color_border = QColor("#dddddd")
+        icon_width = 10
+        icon_height = 8
+        self._draggable_pixmap = self.draggable_icon.pixmap(icon_width, icon_height)
+        self._icon_offset_x = (self.defaultSectionSize() - icon_width) // 2
+        self._icon_offset_y = (self.height() - icon_height) // 2
+        self._train_num_font = QFont(self.font())
+        self._train_num_font.setPixelSize(10)
 
         self.sectionClicked.connect(self._on_section_clicked)
 
@@ -271,22 +289,35 @@ class TimetableHorizontalHeader(QHeaderView):
 
     def paintSection(self, painter, rect, logicalIndex):
         painter.save()
-        bg_color = QColor("#f7f7f7")
-        painter.fillRect(rect, bg_color)
-        painter.setPen(QColor("#dddddd"))
+        painter.fillRect(rect, self._color_bg)
+        painter.setPen(self._color_border)
         painter.drawLine(rect.right(), rect.top(), rect.right(), rect.bottom())
+
+        view = self.parent()
+        show_train_num = False
+        train_num_str = ""
+        train_num_color = None
+        if view and view.rowHeight(0) > 0 and view.rowViewportPosition(0) + view.rowHeight(0) <= 0:
+            model = view.model()
+            paint_cache = getattr(model, '_paint_cache', None) if model else None
+            if paint_cache and 0 <= logicalIndex < len(paint_cache) and len(paint_cache[logicalIndex]) > 0:
+                display_str, text_color, *_ = paint_cache[logicalIndex][0]
+                show_train_num = True
+                train_num_str = display_str or ""
+                train_num_color = text_color
+
+        if show_train_num:
+            if train_num_str:
+                painter.setFont(self._train_num_font)
+                painter.setPen(train_num_color if train_num_color is not None else self.palette().text().color())
+                painter.drawText(rect, Qt.AlignCenter, train_num_str)
+            painter.restore()
+            return
+
         painter.restore()
 
         # ヘッダーセルの中央にアイコンを描画
-        icon_width = 10 # アイコンの幅
-        icon_height = 8 # アイコンの幅
-        pixmap = self.draggable_icon.pixmap(icon_width, icon_height)
-
-        icon_x = rect.left() + (rect.width() - icon_width) // 2
-        icon_y = rect.top() + (rect.height() - icon_height) // 2
-        target_rect = QRect(icon_x, icon_y, icon_width, icon_height)
-
-        painter.drawPixmap(target_rect, pixmap)
+        painter.drawPixmap(rect.left() + self._icon_offset_x, rect.top() + self._icon_offset_y, self._draggable_pixmap)
 
 # メインウィンドウの時刻表テーブルのビュー
 class TimetableView(QTableView):
@@ -299,6 +330,9 @@ class TimetableView(QTableView):
 
         # パレットの設定を行う
         self.init_palette()
+
+        # 縦スクロール時に1行目の表示状態に応じて水平ヘッダーを再描画する
+        self.verticalScrollBar().valueChanged.connect(lambda: self.horizontalHeader().viewport().update())
 
     def init_palette(self):
         # パレットを取得して選択色を書き換える
@@ -314,14 +348,16 @@ class TimetableView(QTableView):
         old_model = self.model()
         if old_model:
             try:
-                old_model.modelReset.disconnect(self.update_row_heights)
-                old_model.layoutChanged.disconnect(self.update_row_heights)
+                old_model.modelReset.disconnect(self._schedule_update_row_heights)
+                old_model.layoutChanged.disconnect(self._schedule_update_row_heights)
+                old_model.dataChanged.disconnect(self._on_model_data_changed)
             except Exception:
                 pass
         super().setModel(model)
         if model:
-            model.modelReset.connect(self.update_row_heights)
-            model.layoutChanged.connect(self.update_row_heights)
+            model.modelReset.connect(self._schedule_update_row_heights)
+            model.layoutChanged.connect(self._schedule_update_row_heights)
+            model.dataChanged.connect(self._on_model_data_changed)
 
         # テーブルの外観設定
         self.setStyleSheet("QTableView, QHeaderView { font-size: 12px; }")
@@ -331,7 +367,15 @@ class TimetableView(QTableView):
         self.selectionModel().currentChanged.connect(lambda: self.verticalHeader().update())
 
         self.setup_horizontal_header()
-        self.update_row_heights()
+        self._schedule_update_row_heights()
+
+    def _on_model_data_changed(self, topLeft, bottomRight, roles=None):
+        if not topLeft.isValid() or topLeft.row() == 0:
+            self.horizontalHeader().viewport().update()
+
+    def _schedule_update_row_heights(self):
+        QTimer.singleShot(0, self.update_row_heights)
+        self.horizontalHeader().viewport().update()
 
     def update_row_heights(self):
         """時刻表テーブルの各行の高さを設定する"""
@@ -793,7 +837,7 @@ class TimetableView(QTableView):
             if len(target_indexes) > 1:
                 model.end_batch()
         elif selected_action == split_action:
-            split_train_at_cell(self, model, index)
+            split_train_at_cell(self, model, index, selected_cols)
 
     def copy_selection(self) -> bool:
         """選択されているセルのデータをクリップボードにコピーする"""

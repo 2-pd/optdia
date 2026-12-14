@@ -399,7 +399,7 @@ class HoverPopupLabel(QLabel):
             if self.rect().contains(event.position().toPoint()):
                 global_pos = event.globalPosition().toPoint()
                 QTimer.singleShot(
-                    50, self.popup_widget.show_below()
+                    50, self.popup_widget.show_below
                 )
 
         super().mouseReleaseEvent(event)

@@ -201,8 +201,8 @@ class MainWindow(QMainWindow):
         self.timetable_model_outbound = TimetableModel(self.project, self.history_manager)
         self.timetable_model_inbound = TimetableModel(self.project, self.history_manager)
         for m in (self.timetable_model_outbound, self.timetable_model_inbound):
-            m.set_auto_fill_enabled(self.auto_fill_action.isChecked())
-            m.set_adjust_later_enabled(self.adjust_later_action.isChecked())
+            m.set_auto_fill_enabled(self.app_settings.load_auto_fill_enabled())
+            m.set_adjust_later_enabled(self.app_settings.load_adjust_later_enabled())
             m.dataChanged.connect(lambda: self.set_modified(True))
             m.trainsReordered.connect(lambda: self.set_modified(True))
             m.modelReset.connect(self._update_train_search_state)
@@ -233,6 +233,13 @@ class MainWindow(QMainWindow):
         timetable_search_layout = QHBoxLayout(self.timetable_search_bar)
         timetable_search_layout.setContentsMargins(5, 0, 5, 0)
         timetable_search_layout.setSpacing(0)
+
+        # 「編集機能」ラベルとホバーポップアップウィジェット
+        self.lbl_timetable_edit_features = HoverPopupLabel('編集機能')
+        timetable_search_layout.addWidget(self.lbl_timetable_edit_features)
+        self._init_timetable_edit_features_popup()
+
+        timetable_search_layout.addSpacing(10)
 
         flip_h_transform = QTransform().scale(-1, 1)
 
@@ -800,26 +807,6 @@ class MainWindow(QMainWindow):
         self.redo_action.setEnabled(False)
 
         self.history_manager.historyChanged.connect(self._update_undo_redo_actions)
-
-        edit_menu.addSeparator()
-
-        # 「同じ種別の列車から時刻を補完」チェックボックス
-        self.auto_fill_action = QAction("同じ種別の列車から時刻を補完", self, checkable=True)
-        self.auto_fill_action.setChecked(self.app_settings.load_auto_fill_enabled())
-        self.auto_fill_action.triggered.connect(self._on_auto_fill_triggered)
-        edit_menu.addAction(self.auto_fill_action)
-        edit_menu.addSeparator()
-
-        # 「発着時刻の変更時に後の駅の発着時刻も増減」チェックボックス
-        self.adjust_later_action = QAction("発着時刻の変更時に後の駅の発着時刻も増減", self, checkable=True)
-        self.adjust_later_action.setChecked(self.app_settings.load_adjust_later_enabled())
-        self.adjust_later_action.triggered.connect(self._on_adjust_later_triggered)
-        edit_menu.addAction(self.adjust_later_action)
-        edit_menu.addSeparator()
-
-        # 「列車番号の自動生成」
-        self.auto_generate_train_number_action = edit_menu.addAction("列車番号の自動生成")
-        self.auto_generate_train_number_action.triggered.connect(self._on_auto_generate_train_number)
 
         # 設定(S)
         settings_menu = menu_bar.addMenu("設定(&S)")
@@ -1747,6 +1734,38 @@ class MainWindow(QMainWindow):
     def _on_diagram_direction_filter_changed(self, index: int):
         """上下列車表示フィルタコンボボックス変更時"""
         self._update_diagram_view()
+
+    def _init_timetable_edit_features_popup(self):
+        """時刻表テーブル上部の「編集機能」ポップアップウィジェットを初期化する"""
+        self.timetable_edit_features_popup = HoverPopupWindow(self.lbl_timetable_edit_features)
+
+        frame = QFrame(self.timetable_edit_features_popup)
+        frame.setProperty("class", "popup_frame")
+        popup_layout = QVBoxLayout(self.timetable_edit_features_popup)
+        popup_layout.setContentsMargins(0, 0, 0, 0)
+        popup_layout.addWidget(frame)
+
+        frame_layout = QVBoxLayout(frame)
+        frame_layout.setContentsMargins(10, 10, 10, 10)
+        frame_layout.setSpacing(8)
+
+        # 「同じ種別の列車から時刻を補完」チェックボックス
+        self.auto_fill_checkbox = QCheckBox("同じ種別の列車から時刻を補完")
+        self.auto_fill_checkbox.setChecked(self.app_settings.load_auto_fill_enabled())
+        self.auto_fill_checkbox.toggled.connect(self._on_auto_fill_triggered)
+        frame_layout.addWidget(self.auto_fill_checkbox)
+
+        # 「発着時刻の変更時に後の駅の発着時刻も増減」チェックボックス
+        self.adjust_later_checkbox = QCheckBox("発着時刻の変更時に後の駅の発着時刻も増減")
+        self.adjust_later_checkbox.setChecked(self.app_settings.load_adjust_later_enabled())
+        self.adjust_later_checkbox.toggled.connect(self._on_adjust_later_triggered)
+        frame_layout.addWidget(self.adjust_later_checkbox)
+
+        # 「列車番号の自動生成」ボタン
+        self.btn_auto_generate_train_number = QPushButton("列車番号の自動生成")
+        self.btn_auto_generate_train_number.setProperty("class", "text_button")
+        self.btn_auto_generate_train_number.clicked.connect(self._on_auto_generate_train_number)
+        frame_layout.addWidget(self.btn_auto_generate_train_number)
 
     def _init_op_display_settings_popup(self):
         """運用表示エリアの「表示設定」ポップアップウィジェットを初期化する"""

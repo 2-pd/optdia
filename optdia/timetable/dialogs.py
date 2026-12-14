@@ -12,9 +12,21 @@ from common.gui_utils import HtmlDelegate
 from core.project import OptDiaProject, generate_random_id
 from dialogs.operation import VehicleOperationEditorDialog
 
+def _emit_model_all_data_changed(model):
+    """モデルのペイントキャッシュを再構築し、有効な範囲で dataChanged シグナルを発行する"""
+    if not model:
+        return
+    if hasattr(model, "_rebuild_paint_cache"):
+        model._rebuild_paint_cache()
+    rows = model.rowCount()
+    cols = model.columnCount()
+    if rows > 0 and cols > 0:
+        model.dataChanged.emit(model.index(0, 0), model.index(rows - 1, cols - 1), [])
+
+
 # 列車を選択するためのポップアップダイアログ
 class TrainPicker(QDialog):
-    def __init__(self, parent, project: OptDiaProject, diagram_id: str, route_id: str, 
+    def __init__(self, parent, project: OptDiaProject, diagram_id: str, route_id: str,
                  direction: str, excluded_ids: set, current_train_id: str = None, min_departure_time: str = None):
         super().__init__(parent, Qt.Popup)
         self.selected_train_id = None
@@ -473,7 +485,7 @@ class DiagramPicker(QDialog):
         view = self.parent()
         if view and hasattr(view, "model"):
             # モデルのデータが変更されたことを通知し、MainWindow の set_modified(True) を発火させる
-            view.model().dataChanged.emit(QModelIndex(), QModelIndex(), [])
+            _emit_model_all_data_changed(view.model())
 
 # 列車種別の選択ポップアップ
 class TrainTypePicker(QDialog):
@@ -702,7 +714,7 @@ class OperationPickerDialog(QDialog):
         self.d_train = route.get("trains_by_diagram", {}).get(self.diagram_id, {}).get(train_key, {}).get(self.train_id)
 
         self.setWindowTitle("担当運用選択")
-        self.setFixedSize(300, 360)
+        self.setFixedSize(300, 390)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(5, 5, 5, 5)
         layout.setSpacing(4)
@@ -725,6 +737,18 @@ class OperationPickerDialog(QDialog):
         self.edit_btn.setProperty("class", "borderless_button")
         self.edit_btn.clicked.connect(self._on_edit_clicked)
         layout.addWidget(self.edit_btn)
+
+        # 最下部: 「OK」「キャンセル」ボタン
+        btn_layout = QHBoxLayout()
+        btn_layout.addStretch()
+        self.btn_ok = QPushButton("OK")
+        self.btn_cancel = QPushButton("キャンセル")
+        self.btn_ok.clicked.connect(self._on_ok_clicked)
+        self.btn_cancel.clicked.connect(self.reject)
+        self.btn_ok.setProperty("class", "ok_button")
+        btn_layout.addWidget(self.btn_ok)
+        btn_layout.addWidget(self.btn_cancel)
+        layout.addLayout(btn_layout)
 
         # 既存の担当運用をリストにロード
         if self.d_train:
@@ -773,14 +797,18 @@ class OperationPickerDialog(QDialog):
                 self.list_widget.setItemWidget(item, widget)
 
     def sync_operations_to_project(self):
+        # OKボタン押下時に確定するため、編集中の即時反映は行わない
+        pass
+
+    def _on_ok_clicked(self):
         if not self.d_train:
+            self.accept()
             return
 
         from core.events import ChangeTrainOperationEvent
         old_ops = copy.deepcopy(self.d_train.get("operations", []))
 
         ops = []
-        has_valid = False
         for i in range(self.list_widget.count()):
             item = self.list_widget.item(i)
             widget = self.list_widget.itemWidget(item)
@@ -793,15 +821,14 @@ class OperationPickerDialog(QDialog):
                 op_id = item.data(Qt.UserRole)
                 is_rev = item.data(Qt.UserRole + 1) or False
 
-            ops.append({
-                "operation_id": op_id,
-                "formation_is_reversed": is_rev
-            })
             if op_id:
-                has_valid = True
+                ops.append({
+                    "operation_id": op_id,
+                    "formation_is_reversed": is_rev
+                })
 
         self.d_train["operations"] = ops
-        if has_valid:
+        if ops:
             self.d_train["to_be_saved"] = True
 
         if old_ops != ops:
@@ -817,22 +844,13 @@ class OperationPickerDialog(QDialog):
                     old_ops, ops
                 )
 
-        # メインウィンドウに変更を通知
-        view = self.parent()
-        if view and hasattr(view, "model"):
-            view.model().dataChanged.emit(QModelIndex(), QModelIndex(), [])
+            # メインウィンドウに変更を通知
+            if view and hasattr(view, "model"):
+                _emit_model_all_data_changed(view.model())
+
+        self.accept()
 
     def closeEvent(self, event):
-        # 運用が選択されていない項目を破棄
-        if self.d_train and "operations" in self.d_train:
-            original_ops = self.d_train["operations"]
-            self.d_train["operations"] = [
-                op for op in original_ops if op.get("operation_id")
-            ]
-            if len(self.d_train["operations"]) != len(original_ops):
-                view = self.parent()
-                if view and hasattr(view, "model"):
-                    view.model().dataChanged.emit(QModelIndex(), QModelIndex(), [])
         super().closeEvent(event)
 
     def _on_edit_clicked(self):
@@ -1108,7 +1126,7 @@ class SubsequentTrainDialog(QDialog):
             # 連続する列車が変更されると行き先の自動解決結果が変わるため、キャッシュをクリアする
             if hasattr(model, "clear_destination_cache"):
                 model.clear_destination_cache()
-            model.dataChanged.emit(QModelIndex(), QModelIndex(), [])
+            _emit_model_all_data_changed(model)
 
     def _get_train_display_info(self, identifier):
         """列車IDに基づき、ボタンに表示する情報を取得する"""
@@ -1178,7 +1196,7 @@ class NotePopup(QDialog):
         return self.text_edit.toPlainText()
 
 
-def split_train_at_cell(parent, model, index):
+def split_train_at_cell(parent, model, index, target_cols=None):
     if not index.isValid():
         return
 
@@ -1188,7 +1206,9 @@ def split_train_at_cell(parent, model, index):
     if row < len(model.row_headers) or row >= len(model.row_headers) + len(model.station_rows):
         return
 
-    if col < 0 or col >= len(model.train_ids):
+    cols = sorted(set(target_cols)) if target_cols else [col]
+    cols = [c for c in cols if 0 <= c < len(model.train_ids)]
+    if not cols:
         return
 
     row_idx = row - len(model.row_headers)
@@ -1210,45 +1230,71 @@ def split_train_at_cell(parent, model, index):
     d_trains = route.get("trains_by_diagram", {}).get(diagram_id, {}).get(train_key, {})
     m_trains = route.get(train_key, {})
 
-    train_id = model.train_ids[col]
-    m_train = m_trains.get(train_id)
-    d_train = d_trains.get(train_id)
+    splittable_trains = []
+    single_error_msg = None
 
-    if not m_train or not d_train:
-        return
+    for c in cols:
+        train_id = model.train_ids[c]
+        m_train = m_trains.get(train_id)
+        d_train = d_trains.get(train_id)
+        if not m_train or not d_train:
+            continue
 
-    # 右クリックされたセルに発着時刻が入力されているかチェック
-    stop = next((s for s in m_train.get("stops", []) if s.get("stop_idx") == stop_idx), None)
-    has_time = False
-    if stop:
-        if row_def["type"] == "arr":
-            has_time = bool(stop.get("arrival_time"))
+        # 右クリックされた行に発着時刻が入力されているかチェック
+        stop = next((s for s in m_train.get("stops", []) if s.get("stop_idx") == stop_idx), None)
+        has_time = False
+        if stop:
+            if row_def["type"] == "arr":
+                has_time = bool(stop.get("arrival_time"))
+            else:
+                has_time = bool(stop.get("departure_time"))
+
+        if not has_time:
+            if len(cols) > 1:
+                QMessageBox.warning(parent, "エラー", "指定された駅では分割できない列車が選択に含まれています")
+                return
+            single_error_msg = "発着時刻が未入力の駅で列車を分割することはできません"
+            continue
+
+        # 発着時刻が入力されている最初と最後の駅では分割させない
+        timed_stops = [s for s in m_train.get("stops", []) if s.get("arrival_time") or s.get("departure_time")]
+        if not timed_stops:
+            if len(cols) > 1:
+                QMessageBox.warning(parent, "エラー", "指定された駅では分割できない列車が選択に含まれています")
+                return
+            single_error_msg = "列車は途中の停車駅でのみ分割可能です"
+            continue
+
+        first_station_entry_id = timed_stops[0].get("station_entry_id")
+        last_station_entry_id = timed_stops[-1].get("station_entry_id")
+
+        if station_entry_id == first_station_entry_id or station_entry_id == last_station_entry_id:
+            if len(cols) > 1:
+                QMessageBox.warning(parent, "エラー", "指定された駅では分割できない列車が選択に含まれています")
+                return
+            single_error_msg = "列車は途中の停車駅でのみ分割可能です"
+            continue
+
+        splittable_trains.append((train_id, m_train, d_train))
+
+    if not splittable_trains:
+        if len(cols) == 1 and single_error_msg:
+            QMessageBox.warning(parent, "エラー", single_error_msg)
         else:
-            has_time = bool(stop.get("departure_time"))
-
-    if not has_time:
-        QMessageBox.warning(parent, "エラー", "発着時刻が未入力の駅で列車を分割することはできません")
-        return
-
-    # 発着時刻が入力されている最初と最後の駅では分割させない
-    timed_stops = [s for s in m_train.get("stops", []) if s.get("arrival_time") or s.get("departure_time")]
-    if not timed_stops:
-        QMessageBox.warning(parent, "エラー", "列車は途中の停車駅でのみ分割可能です")
-        return
-
-    first_station_entry_id = timed_stops[0].get("station_entry_id")
-    last_station_entry_id = timed_stops[-1].get("station_entry_id")
-
-    if station_entry_id == first_station_entry_id or station_entry_id == last_station_entry_id:
-        QMessageBox.warning(parent, "エラー", "列車は途中の停車駅でのみ分割可能です")
+            QMessageBox.warning(parent, "エラー", "選択された列車の中に、この駅で分割可能な列車がありません")
         return
 
     # 分割を実行するか確認
     station_name = model.project.stations.get(station_id, {}).get("station_name", station_id)
+    confirm_msg = (
+        f"{station_name}でこの列車を分割しますか？"
+        if len(splittable_trains) == 1
+        else f"{station_name}で選択された{len(splittable_trains)}本の列車を分割しますか？"
+    )
     reply = QMessageBox.question(
         parent,
         "列車の分割",
-        f"{station_name}でこの列車を分割しますか？",
+        confirm_msg,
         QMessageBox.Yes | QMessageBox.No,
         QMessageBox.No
     )
@@ -1256,14 +1302,22 @@ def split_train_at_cell(parent, model, index):
         return
 
     # 現在編集中のダイヤ以外にも運転日が設定されているか確認し、設定されていれば追加の確認ダイアログを表示
-    diagram_ids_for_train = m_train.get("_diagram_ids", [])
-    other_diagrams = [did for did in diagram_ids_for_train if did != diagram_id]
-    if other_diagrams:
+    has_other_diagrams = any(
+        any(did != diagram_id for did in m_train.get("_diagram_ids", []))
+        for _, m_train, _ in splittable_trains
+    )
+    if has_other_diagrams:
+        other_diag_msg = (
+            "この列車の運転日は現在編集中の運転ダイヤだけではありません。\n"
+            "このまま分割すると他のダイヤでもこの列車が分割されますがよろしいですか？"
+            if len(splittable_trains) == 1
+            else "選択された列車の中に、現在編集中の運転ダイヤ以外にも運転日が設定されている列車が含まれています。\n"
+                 "このまま分割すると他のダイヤでも該当の列車が分割されますがよろしいですか？"
+        )
         reply2 = QMessageBox.question(
             parent,
             "列車の分割",
-            "この列車の運転日は現在編集中の運転ダイヤだけではありません。\n"
-            "このまま分割すると他のダイヤでもこの列車が分割されますがよろしいですか？",
+            other_diag_msg,
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No
         )
@@ -1272,117 +1326,119 @@ def split_train_at_cell(parent, model, index):
 
     from core.events import AddTrainEvent, ChangeTrainStopEvent, RemoveTrainStopEvent, ChangeSubsequentTrainEvent
     events_to_push = []
-    old_m_stops = copy.deepcopy(m_train.get("stops", []))
 
-    # 列車の分割
-    # 1. 新しい列車IDを生成
-    while True:
-        new_train_id = generate_random_id()
-        if new_train_id not in m_trains:
-            break
+    for train_id, m_train, d_train in splittable_trains:
+        old_m_stops = copy.deepcopy(m_train.get("stops", []))
 
-    # 2. 列車マスタデータをコピー
-    new_m_train = copy.deepcopy(m_train)
-    new_stops = []
-    # 分割位置より前の経由駅情報は除外
-    for s in new_m_train.get("stops", []):
-        s_copy = s.copy()
-        if s_copy["stop_idx"] < stop_idx:
-            s_copy["arrival_time"] = None
-            s_copy["departure_time"] = None
-        elif s_copy["stop_idx"] == stop_idx:
-            s_copy["arrival_time"] = None
-        if s_copy.get("arrival_time") is not None or s_copy.get("departure_time") is not None:
-            new_stops.append(s_copy)
-    new_m_train["stops"] = new_stops
+        # 列車の分割
+        # 1. 新しい列車IDを生成
+        while True:
+            new_train_id = generate_random_id()
+            if new_train_id not in m_trains:
+                break
 
-    # 3. オリジナルの列車データから分割位置よりあとの経由駅情報を除去
-    orig_stops = []
-    for s in m_train.get("stops", []):
-        s_copy = s.copy()
-        s_sid = getattr(model.project, "station_entry_to_station_id", {}).get(s_copy.get("station_entry_id"), s_copy.get("station_id"))
-        if s_copy["stop_idx"] == stop_idx and model.project.stations.get(s_sid, {}).get("show_arrival_time", False):
-            s_copy["departure_time"] = None
-        elif s_copy["stop_idx"] > stop_idx:
-            s_copy["arrival_time"] = None
-            s_copy["departure_time"] = None
-        if s_copy.get("arrival_time") is not None or s_copy.get("departure_time") is not None:
-            orig_stops.append(s_copy)
-    m_train["stops"] = orig_stops
+        # 2. 列車マスタデータをコピー
+        new_m_train = copy.deepcopy(m_train)
+        new_stops = []
+        # 分割位置より前の経由駅情報は除外
+        for s in new_m_train.get("stops", []):
+            s_copy = s.copy()
+            if s_copy["stop_idx"] < stop_idx:
+                s_copy["arrival_time"] = None
+                s_copy["departure_time"] = None
+            elif s_copy["stop_idx"] == stop_idx:
+                s_copy["arrival_time"] = None
+            if s_copy.get("arrival_time") is not None or s_copy.get("departure_time") is not None:
+                new_stops.append(s_copy)
+        new_m_train["stops"] = new_stops
 
-    # 運行系統に新しい列車マスタデータを追加
-    m_trains[new_train_id] = new_m_train
+        # 3. オリジナルの列車データから分割位置よりあとの経由駅情報を除去
+        orig_stops = []
+        for s in m_train.get("stops", []):
+            s_copy = s.copy()
+            s_sid = getattr(model.project, "station_entry_to_station_id", {}).get(s_copy.get("station_entry_id"), s_copy.get("station_id"))
+            if s_copy["stop_idx"] == stop_idx and model.project.stations.get(s_sid, {}).get("show_arrival_time", False):
+                s_copy["departure_time"] = None
+            elif s_copy["stop_idx"] > stop_idx:
+                s_copy["arrival_time"] = None
+                s_copy["departure_time"] = None
+            if s_copy.get("arrival_time") is not None or s_copy.get("departure_time") is not None:
+                orig_stops.append(s_copy)
+        m_train["stops"] = orig_stops
 
-    # 4. オリジナルの列車データを参照している各ダイヤのダイヤ別列車情報を処理
-    diagram_ids = list(m_train.get("_diagram_ids", []))
-    new_m_train["_diagram_ids"] = list(diagram_ids)
+        # 運行系統に新しい列車マスタデータを追加
+        m_trains[new_train_id] = new_m_train
 
-    for did in model.project.diagrams_order:
-        tbd_for_did = route.get("trains_by_diagram", {}).get(did, {})
-        d_trains_for_did = tbd_for_did.get(train_key, {})
-        d_order_for_did = tbd_for_did.get(f"{train_key}_order", [])
-        if train_id in d_trains_for_did and d_trains_for_did[train_id].get("to_be_saved") is True:
-            orig_d_train = d_trains_for_did[train_id]
-            old_orig_subs = copy.deepcopy(orig_d_train.get("subsequent_trains", []))
-            # 運転ダイヤ別の列車情報をコピー
-            new_d_train = copy.deepcopy(orig_d_train)
-            new_d_train["train_id"] = new_train_id
-            new_d_train["to_be_saved"] = True
+        # 4. オリジナルの列車データを参照している各ダイヤのダイヤ別列車情報を処理
+        diagram_ids = list(m_train.get("_diagram_ids", []))
+        new_m_train["_diagram_ids"] = list(diagram_ids)
 
-            # オリジナルの列車データの連続する列車を削除してコピーの列車の識別情報を記載
-            orig_d_train["subsequent_trains"] = [{
-                "route_id": route_id,
-                "direction": direction,
-                "train_id": new_train_id
-            }]
-            events_to_push.append(ChangeSubsequentTrainEvent(route_id, direction, train_id, did, old_orig_subs, orig_d_train["subsequent_trains"]))
+        for did in model.project.diagrams_order:
+            tbd_for_did = route.get("trains_by_diagram", {}).get(did, {})
+            d_trains_for_did = tbd_for_did.get(train_key, {})
+            d_order_for_did = tbd_for_did.get(f"{train_key}_order", [])
+            if train_id in d_trains_for_did and d_trains_for_did[train_id].get("to_be_saved") is True:
+                orig_d_train = d_trains_for_did[train_id]
+                old_orig_subs = copy.deepcopy(orig_d_train.get("subsequent_trains", []))
+                # 運転ダイヤ別の列車情報をコピー
+                new_d_train = copy.deepcopy(orig_d_train)
+                new_d_train["train_id"] = new_train_id
+                new_d_train["to_be_saved"] = True
 
-            # オリジナルの列車データのIDの直後にコピーの列車のIDを挿入
-            if train_id in d_order_for_did:
-                idx = d_order_for_did.index(train_id)
-                d_order_for_did.insert(idx + 1, new_train_id)
-                insert_idx = idx + 1
-            else:
-                d_order_for_did.append(new_train_id)
-                insert_idx = len(d_order_for_did) - 1
+                # オリジナルの列車データの連続する列車を削除してコピーの列車の識別情報を記載
+                orig_d_train["subsequent_trains"] = [{
+                    "route_id": route_id,
+                    "direction": direction,
+                    "train_id": new_train_id
+                }]
+                events_to_push.append(ChangeSubsequentTrainEvent(route_id, direction, train_id, did, old_orig_subs, orig_d_train["subsequent_trains"]))
 
-            d_trains_for_did[new_train_id] = new_d_train
-            events_to_push.append(AddTrainEvent(route_id, direction, new_train_id, did, insert_idx, new_d_train, new_m_train))
+                # オリジナルの列車データのIDの直後にコピーの列車のIDを挿入
+                if train_id in d_order_for_did:
+                    idx = d_order_for_did.index(train_id)
+                    d_order_for_did.insert(idx + 1, new_train_id)
+                    insert_idx = idx + 1
+                else:
+                    d_order_for_did.append(new_train_id)
+                    insert_idx = len(d_order_for_did) - 1
 
-            # 分割元の担当運用情報が新しい列車に引き継がれるため、operation_train_lookup を更新する
-            new_ops = new_d_train.get("operations", [])
-            if new_ops and hasattr(model.project, "update_operation_train_lookup"):
-                model.project.update_operation_train_lookup(
-                    did, route_id, direction, new_train_id,
-                    [], new_ops
-                )
+                d_trains_for_did[new_train_id] = new_d_train
+                events_to_push.append(AddTrainEvent(route_id, direction, new_train_id, did, insert_idx, new_d_train, new_m_train))
 
-            # 逆引き情報の更新（orig_d_train の連続列車変更、および new_d_train の連続列車追加）
-            if hasattr(model.project, "update_train_subsequent_links"):
-                model.project.update_train_subsequent_links(route_id, direction, train_id, old_orig_subs, orig_d_train["subsequent_trains"])
-            if hasattr(model.project, "add_subsequent_link"):
-                for sub in new_d_train.get("subsequent_trains", []):
-                    model.project.add_subsequent_link(route_id, direction, new_train_id, sub)
+                # 分割元の担当運用情報が新しい列車に引き継がれるため、operation_train_lookup を更新する
+                new_ops = new_d_train.get("operations", [])
+                if new_ops and hasattr(model.project, "update_operation_train_lookup"):
+                    model.project.update_operation_train_lookup(
+                        did, route_id, direction, new_train_id,
+                        [], new_ops
+                    )
 
-    # オリジナル列車の stop 変更イベント
-    for old_s in old_m_stops:
-        s_idx = old_s.get("stop_idx")
-        matching = next((s for s in m_train["stops"] if s.get("stop_idx") == s_idx), None)
-        if not matching:
-            events_to_push.append(RemoveTrainStopEvent(route_id, direction, train_id, s_idx, old_s))
-        elif matching != old_s:
-            events_to_push.append(ChangeTrainStopEvent(route_id, direction, train_id, s_idx, old_s, matching))
+                # 逆引き情報の更新（orig_d_train の連続列車変更、および new_d_train の連続列車追加）
+                if hasattr(model.project, "update_train_subsequent_links"):
+                    model.project.update_train_subsequent_links(route_id, direction, train_id, old_orig_subs, orig_d_train["subsequent_trains"])
+                if hasattr(model.project, "add_subsequent_link"):
+                    for sub in new_d_train.get("subsequent_trains", []):
+                        model.project.add_subsequent_link(route_id, direction, new_train_id, sub)
 
-    # 経由駅情報の正規化
-    model._normalize_train_stops(m_train)
-    model._normalize_train_stops(new_m_train)
+        # オリジナル列車の stop 変更イベント
+        for old_s in old_m_stops:
+            s_idx = old_s.get("stop_idx")
+            matching = next((s for s in m_train["stops"] if s.get("stop_idx") == s_idx), None)
+            if not matching:
+                events_to_push.append(RemoveTrainStopEvent(route_id, direction, train_id, s_idx, old_s))
+            elif matching != old_s:
+                events_to_push.append(ChangeTrainStopEvent(route_id, direction, train_id, s_idx, old_s, matching))
+
+        # 経由駅情報の正規化
+        model._normalize_train_stops(m_train)
+        model._normalize_train_stops(new_m_train)
 
     if model.history_manager and events_to_push:
         model.history_manager.push_events(events_to_push)
 
     # 時刻表テーブルのモデルを更新
     model.update_data(model.route_id, model.diagram_id, model.direction)
-    model.dataChanged.emit(QModelIndex(), QModelIndex(), [])
+    _emit_model_all_data_changed(model)
 
 
 class DuplicateTrainWithConditionsDialog(QDialog):
@@ -1706,7 +1762,7 @@ def add_empty_trains(model, cols: List[int], side: str):
         model.history_manager.push_events(events_to_push)
 
     model.update_data(model.route_id, model.diagram_id, model.direction)
-    model.dataChanged.emit(QModelIndex(), QModelIndex(), [])
+    _emit_model_all_data_changed(model)
 
 
 def add_empty_train(model, col: int, side: str):
@@ -1911,7 +1967,7 @@ def duplicate_trains(
         model.history_manager.push_events(events_to_push)
 
     model.update_data(model.route_id, model.diagram_id, model.direction)
-    model.dataChanged.emit(QModelIndex(), QModelIndex(), [])
+    _emit_model_all_data_changed(model)
 
 
 def duplicate_train(model, col: int, offset_minutes: int = 0, duplicate_subsequent: bool = False):
@@ -2082,7 +2138,7 @@ def delete_trains(parent_view, model, cols: List[int]):
         model.history_manager.push_events(events_to_push)
 
     model.update_data(model.route_id, model.diagram_id, model.direction)
-    model.dataChanged.emit(QModelIndex(), QModelIndex(), [])
+    _emit_model_all_data_changed(model)
 
 
 def delete_train(parent_view, model, col: int):

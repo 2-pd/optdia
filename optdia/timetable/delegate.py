@@ -1,5 +1,5 @@
 from PySide6.QtCore import Qt, QEvent, QTimer, QRect
-from PySide6.QtGui import QColor, QPen
+from PySide6.QtGui import QColor, QPen, QFont
 from PySide6.QtWidgets import (
     QStyledItemDelegate, QStyleOptionViewItem, QApplication, QStyle, QLineEdit, QAbstractItemDelegate, QDialog
 )
@@ -29,6 +29,9 @@ class TimetableDelegate(QStyledItemDelegate):
         self._pen_selected = QPen(self._color_selected_border)
         self._pen_selected.setWidth(1)
 
+        self._track_font = QFont()
+        self._track_font.setPointSize(10)
+
     def paint(self, painter, option, index):
         row, col, model = index.row(), index.column(), index.model()
         num_headers = len(model.row_headers) if hasattr(model, 'row_headers') else 0
@@ -42,90 +45,77 @@ class TimetableDelegate(QStyledItemDelegate):
 
         display_str, text_color, bg_color, is_center_aligned, passenger_handling, track_str = paint_cache[col][row]
 
-        text_option = QStyleOptionViewItem(option)
-        self.initStyleOption(text_option, index)
-        text_option.text = ""
-        if bg_color is not None:
-            text_option.backgroundBrush = bg_color
-        style = text_option.widget.style() if text_option.widget else QApplication.style()
+        rect = option.rect
+        is_selected = bool(option.state & QStyle.State_Selected)
+        cell_bg = option.palette.highlight() if is_selected else (bg_color if bg_color is not None else option.palette.base())
+
+        painter.save()
 
         # フッター行（連続する列車）の描画
         if row == footer_row_idx:
-            painter.save()
-            style.drawControl(QStyle.CE_ItemViewItem, text_option, painter)
+            painter.fillRect(rect, cell_bg)
 
             if display_str:
                 line_h = painter.fontMetrics().height()
                 total_h = len(display_str) * line_h
-                start_y = option.rect.top() + (option.rect.height() - total_h) // 2
-                painter.setFont(text_option.font)
+                start_y = rect.top() + (rect.height() - total_h) // 2
+                painter.setFont(option.font)
                 for idx_line, (num_str, col_obj) in enumerate(zip(display_str, text_color)):
-                    line_rect = QRect(option.rect.left(), start_y + idx_line * line_h, option.rect.width(), line_h)
                     painter.setPen(col_obj)
-                    painter.drawText(line_rect, Qt.AlignCenter, num_str)
+                    painter.drawText(rect.left(), start_y + idx_line * line_h, rect.width(), line_h, Qt.AlignCenter, num_str)
 
             painter.setPen(self._color_border) # 右側の境界線
-            painter.drawLine(option.rect.right(), option.rect.top(), option.rect.right(), option.rect.bottom())
-            painter.drawLine(option.rect.left(), option.rect.bottom(), option.rect.right(), option.rect.bottom())
+            painter.drawLine(rect.right(), rect.top(), rect.right(), rect.bottom())
+            painter.drawLine(rect.left(), rect.bottom(), rect.right(), rect.bottom())
             painter.restore()
             return
 
         # 番線ボックスの描画
+        text_left = rect.left()
         if track_str is not None:
             track_box_width = 15
-            track_rect = QRect(option.rect.left(), option.rect.top(), track_box_width, option.rect.height())
-            painter.save()
-            painter.fillRect(track_rect, self._color_track_bg)
+            painter.fillRect(rect.left(), rect.top(), track_box_width, rect.height(), self._color_track_bg)
             painter.setPen(self._color_track_text)
-            font = painter.font()
-            font.setPointSize(10)
-            painter.setFont(font)
-            painter.drawText(track_rect, Qt.AlignCenter, track_str)
-            painter.restore()
-            text_option.rect.setLeft(option.rect.left() + track_box_width)
+            painter.setFont(self._track_font)
+            painter.drawText(rect.left(), rect.top(), track_box_width, rect.height(), Qt.AlignCenter, track_str)
+            text_left += track_box_width
 
-        style.drawControl(QStyle.CE_ItemViewItem, text_option, painter)
+        # セル背景の描画
+        painter.fillRect(text_left, rect.top(), rect.right() - text_left + 1, rect.height(), cell_bg)
 
         if row < num_headers:
-            color = text_color if text_color is not None else (self._color_gray if row == 6 else text_option.palette.text().color())
+            color = text_color if text_color is not None else (self._color_gray if row == 6 else option.palette.text().color())
             alignment = Qt.AlignCenter | Qt.TextWordWrap if row == 6 else Qt.AlignCenter
-            painter.save()
             painter.setPen(color)
-            painter.setFont(text_option.font)
-            painter.drawText(text_option.rect, alignment, display_str)
-            painter.restore()
+            painter.setFont(option.font)
+            painter.drawText(text_left, rect.top(), rect.right() - text_left + 1, rect.height(), alignment, display_str)
         else:
-            painter.save()
             if row < footer_row_idx:
                 if is_center_aligned:
                     if not (option.state & (QStyle.State_HasFocus | QStyle.State_Selected)):
                         painter.setPen(text_color or self._color_gray)
-                        painter.drawText(option.rect, Qt.AlignCenter, display_str)
+                        painter.setFont(option.font)
+                        painter.drawText(rect, Qt.AlignCenter, display_str)
                 else:
                     painter.setPen(text_color or self._color_gray)
-                    painter.setFont(text_option.font)
-                    painter.drawText(text_option.rect, Qt.AlignRight | Qt.AlignVCenter, display_str)
+                    painter.setFont(option.font)
+                    painter.drawText(text_left, rect.top(), rect.right() - text_left + 1, rect.height(), Qt.AlignRight | Qt.AlignVCenter, display_str)
             elif display_str:
-                painter.setPen(text_color or text_option.palette.text().color())
-                painter.setFont(text_option.font)
-                painter.drawText(text_option.rect, Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap, display_str)
-            painter.restore()
+                painter.setPen(text_color or option.palette.text().color())
+                painter.setFont(option.font)
+                painter.drawText(text_left, rect.top(), rect.right() - text_left + 1, rect.height(), Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap, display_str)
 
         # 通過・運転停車の縦線描画
         if row >= num_headers and row < footer_row_idx and passenger_handling in (0, -1):
             if not (option.state & QStyle.State_HasFocus):
-                painter.save()
                 if passenger_handling == -1:  # 運転停車
                     painter.setPen(self._pen_unplanned)
-                    x = option.rect.left() + 19
-                    painter.drawLine(x, option.rect.top(), x, option.rect.bottom())
+                    x = rect.left() + 19
+                    painter.drawLine(x, rect.top(), x, rect.bottom())
                 else:  # 通過
-                    painter.fillRect(option.rect.left() + 18, option.rect.top(), 2, option.rect.height(), self._color_gray)
-                painter.restore()
+                    painter.fillRect(rect.left() + 18, rect.top(), 2, rect.height(), self._color_gray)
 
-        painter.save()
         painter.setPen(self._color_border)
-        rect = option.rect
         painter.drawLine(rect.right(), rect.top(), rect.right(), rect.bottom())
         # 下部の枠線を描画
         if row == num_headers - 1 or row == footer_row_idx - 1 or row == footer_row_idx + 1:
