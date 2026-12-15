@@ -11,11 +11,14 @@
         <file>assets/inbound.png</file>
         <file>assets/diagram.png</file>
         <file>assets/timeline.png</file>
+        <file>assets/magic_wand.png</file>
         <file>assets/undo.png</file>
         <file>assets/left.png</file>
+        <file>assets/search.png</file>
         <file>assets/filter.png</file>
         <file>assets/customize.png</file>
         <file>assets/draggable.png</file>
         <file>assets/accordion.png</file>
+        <file>assets/checked.png</file>
     </qresource>
 </RCC>

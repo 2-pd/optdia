@@ -88,7 +88,6 @@ class MainWindow(QMainWindow):
 
         # 1つ目のボタン: 路線・駅情報
         self.btn_lines = QPushButton("路線・駅情報")
-        self.btn_lines.setFixedHeight(50)
         self.btn_lines.setIcon(QIcon(':/assets/line.png'))
         self.btn_lines.setIconSize(QSize(30, 30))
         self.btn_lines.clicked.connect(self._on_edit_lines_stations)
@@ -99,7 +98,6 @@ class MainWindow(QMainWindow):
 
         # 2つ目のボタン: 種別情報
         self.btn_types = QPushButton("種別情報")
-        self.btn_types.setFixedHeight(50)
         self.btn_types.setIcon(QIcon(':/assets/train_type.png'))
         self.btn_types.setIconSize(QSize(30, 30))
         self.btn_types.clicked.connect(self._on_edit_train_types)
@@ -111,8 +109,7 @@ class MainWindow(QMainWindow):
         # 運行系統セクション
         route_section = QWidget()
         route_layout = QVBoxLayout(route_section)
-        route_layout.setContentsMargins(10, 0, 10, 5)
-        route_layout.addSpacing(10)
+        route_layout.setContentsMargins(5, 5, 5, 0)
 
         route_header_layout = QHBoxLayout()
         lbl_route = QLabel("運行系統")
@@ -144,8 +141,7 @@ class MainWindow(QMainWindow):
         # ダイヤセクション
         diagram_section = QWidget()
         diagram_layout = QVBoxLayout(diagram_section)
-        diagram_layout.setContentsMargins(10, 0, 10, 10)
-        diagram_layout.addSpacing(10)
+        diagram_layout.setContentsMargins(5, 5, 5, 0)
 
         diagram_header_layout = QHBoxLayout()
         lbl_diagram = QLabel("ダイヤ")
@@ -235,7 +231,7 @@ class MainWindow(QMainWindow):
         timetable_search_layout.setSpacing(0)
 
         # 「編集機能」ラベルとホバーポップアップウィジェット
-        self.lbl_timetable_edit_features = HoverPopupLabel('編集機能')
+        self.lbl_timetable_edit_features = HoverPopupLabel('<img src=":/assets/magic_wand.png" style="width: 20; vertical-align: middle;"> <span style="font-size: 12px;">編集機能</span>')
         timetable_search_layout.addWidget(self.lbl_timetable_edit_features)
         self._init_timetable_edit_features_popup()
 
@@ -271,6 +267,7 @@ class MainWindow(QMainWindow):
 
         # 検索ボックス
         self.train_search_edit = QLineEdit()
+        self.train_search_edit.addAction(QIcon(":/assets/search.png"), QLineEdit.ActionPosition.LeadingPosition)
         self.train_search_edit.setPlaceholderText("列車番号を検索")
         self.train_search_edit.setFixedWidth(160)
         self.train_search_edit.setFixedHeight(30)
@@ -331,7 +328,6 @@ class MainWindow(QMainWindow):
 
         self.op_group_combo = QComboBox()
         self.op_group_combo.setFixedWidth(280)
-        self.op_group_combo.setFixedHeight(32)
         self.op_group_combo.currentIndexChanged.connect(self._on_operation_group_changed)
         op_control_layout.addWidget(self.op_group_combo)
 
@@ -374,6 +370,7 @@ class MainWindow(QMainWindow):
 
         # 運用表示エリア用の検索ボックス
         self.op_search_edit = QLineEdit()
+        self.op_search_edit.addAction(QIcon(":/assets/search.png"), QLineEdit.ActionPosition.LeadingPosition)
         self.op_search_edit.setPlaceholderText("運番・列番を検索")
         self.op_search_edit.setFixedWidth(160)
         self.op_search_edit.setFixedHeight(30)
@@ -541,6 +538,7 @@ class MainWindow(QMainWindow):
 
         # 運行ダイヤグラム用の検索ボックス
         self.diag_search_edit = QLineEdit()
+        self.diag_search_edit.addAction(QIcon(":/assets/search.png"), QLineEdit.ActionPosition.LeadingPosition)
         self.diag_search_edit.setPlaceholderText("列車番号を検索")
         self.diag_search_edit.setFixedWidth(160)
         self.diag_search_edit.setFixedHeight(30)

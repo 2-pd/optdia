@@ -1,26 +1,36 @@
+/* 各種ウィジェットの基本スタイル */
+
 QWidget {
     color: #333333;
 }
 
-QMainWindow, QDialog, QTabWidget {
-    background-color: #efefef;
+QMainWindow, QTabWidget {
+    background-color: #f7f7f7;
 }
 
-QMenuBar, QAbstractItemView {
+QMenuBar, QDialog, QAbstractItemView {
     background-color: #ffffff;
 }
 
 QTabBar::tab {
-    background-color: #e7e7e7;
-}
-QTabBar::tab:selected {
-    background-color: #f7f7f7;
-}
-QTabBar::tab:hover {
+    padding: 5px 20px;
+    border-top: 2px solid transparent;
     background-color: #efefef;
 }
+QTabBar::tab:selected {
+    border-color: #3388dd;
+    background-color: #ffffff;
+}
+QTabBar::tab:hover {
+    background-color: #ffffff;
+}
 
-QMenu, QListWidget, QPushButton, QLineEdit, QComboBox, QAbstractSpinBox {
+QGraphicsView {
+    border: none;
+    background-color: #ffffff;
+}
+
+QMenu, QPushButton, QLineEdit, QComboBox, QAbstractSpinBox, .popup_frame {
     background-color: #ffffff;
     border: 1px solid #dddddd;
 }
@@ -34,104 +44,27 @@ QListWidget:disabled, QLineEdit:disabled, QLineEdit[readOnly="true"], QSpinBox:d
     color: #999999;
 }
 
+QListWidget {
+    border: 1px solid #dddddd;
+    border-radius: 4px;
+    background-color: transparent;
+}
 QListWidget::item {
     height: 24px;
+    border-radius: 4px;
 }
 QListWidget::item:selected {
-    background-color: #55aaff;
+    background-color: #3388dd;
     color: #ffffff;
 }
 QListWidget::item:disabled:selected {
     background-color: #cccccc;
     color: #efefef;
 }
-QListWidget QScrollBar:vertical {
-    background-color: #f7f7f7;
-}
 
 QPushButton {
     padding: 5px;
-}
-
-QLineEdit, QComboBox {
-    padding: 2px;
-}
-
-QCheckBox::indicator, QRadioButton::indicator {
-    width: 10px;
-    height: 10px;
-    border: 3px solid #ffffff;
-    background-color: #ffffff;
-}
-QCheckBox::indicator:checked, QRadioButton::indicator::checked {
-    background-color: #55aaff;
-}
-QCheckBox:disabled, QRadioButton:disabled {
-    color: #999999;
-}
-QCheckBox::indicator:disabled, QRadioButton::indicator:disabled {
-    border-color: #dddddd;
-    background-color: #dddddd;
-}
-
-QRadioButton::indicator {
-    border-radius: 8px;
-}
-
-QCalendarWidget QTableView {
-    background-color: #f7f7f7;
-    alternate-background-color: #f7f7f7;
-}
-
-#sidebar, .dialog_sidebar {
-    background-color: #f7f7f7;
-    border-right: 1px solid #dddddd;
-}
-
-.sidebar_button {
-    border: none;
-    text-align: left;
-    text-decoration: underline;
-    padding-left: 10px;
-    font-size: 15px;
-    background-color: transparent;
-}
-.sidebar_button:hover {
-    text-decoration: none;
-    background-color: #eeeeee;
-}
-
-.sidebar QLabel {
-    font-size: 14px;
-}
-
-#sidebar QListWidget {
-    font-size: 14px;
-}
-#sidebar QListWidget::item {
-    height: 32px;
-}
-
-#main_tab_bar::tab {
-    width: 135px;
-    height: 35px;
-    padding-left: 10px;
-    padding-right: 30px;
-}
-#main_tab_bar::tab:selected {
-    background-color: #f7f7f7;
-}
-
-.header_bar {
-    background-color: #f7f7f7;
-    border-bottom: 1px solid #dddddd;
-}
-.header_bar QLabel {
-    font-size: 14px;
-}
-
-.header_bar .search_label {
-    font-size: 12px;
+    border-radius: 4px;
 }
 
 QToolButton, .borderless_button, .text_button, .delete_button {
@@ -142,7 +75,174 @@ QToolButton:hover, .borderless_button:hover {
     background-color: #eeeeee;
 }
 
+QLineEdit, QComboBox, QAbstractSpinBox {
+    padding: 2px;
+    border-radius: 2px;
+}
+QComboBox, QAbstractSpinBox {
+    background-color: transparent;
+}
+
+QCheckBox::indicator {
+    width: 14px;
+    height: 14px;
+    border: 1px solid #dddddd;
+    background-color: #ffffff;
+}
+QCheckBox::indicator {
+    border-radius: 2px;
+}
+QCheckBox::indicator:checked {
+    image: url(:/assets/checked.png);
+    border-color: #55aaff;
+    background-color: #3388dd;
+}
+QCheckBox:disabled, QRadioButton:disabled {
+    color: #999999;
+}
+QCheckBox::indicator:disabled {
+    background-color: #cccccc;
+}
+
+QRadioButton::indicator {
+    width: 10px;
+    height: 10px;
+    border: 3px solid #efefef;
+    border-radius: 8px;
+    background-color: #efefef;
+}
+QRadioButton::indicator::checked {
+    background-color: #3388dd;
+}
+QRadioButton::indicator:disabled {
+    border-color: #dddddd;
+    background-color: #dddddd;
+}
+
+QTextBrowser {
+    background-color: #ffffff;
+}
+
+QCalendarWidget QTableView {
+    background-color: #f7f7f7;
+    alternate-background-color: #f7f7f7;
+}
+
+QScrollBar:vertical {
+    background: transparent;
+    width: 8px;
+    margin: 0px;
+}
+QScrollBar:horizontal {
+    background: transparent;
+    height: 8px;
+    margin: 0px;
+}
+QScrollBar::handle:vertical,
+QScrollBar::handle:horizontal {
+    background: #dddddd;
+    border-radius: 4px;
+}
+QScrollBar::handle:vertical:hover,
+QScrollBar::handle:horizontal:hover {
+    background: #cccccc;
+}
+QScrollBar::handle:vertical:pressed,
+QScrollBar::handle:horizontal:pressed {
+    background: #999999;
+}
+QScrollBar::add-line:vertical,
+QScrollBar::sub-line:vertical {
+    height: 0px;
+    subcontrol-origin: margin;
+}
+QScrollBar::add-line:horizontal,
+QScrollBar::sub-line:horizontal {
+    width: 0px;
+    subcontrol-origin: margin;
+}
+QScrollBar::up-arrow:vertical,
+QScrollBar::down-arrow:vertical,
+QScrollBar::left-arrow:horizontal,
+QScrollBar::right-arrow:horizontal {
+    background: none;
+    border: none;
+}
+QScrollBar::add-page:vertical,
+QScrollBar::sub-page:vertical,
+QScrollBar::add-page:horizontal,
+QScrollBar::sub-page:horizontal {
+    background: none;
+}
+QAbstractScrollArea::corner {
+    background: transparent;
+}
+
+QToolTip {
+    border: 1px solid #dddddd;
+    background-color: #ffffff;
+    color: #333333;
+}
+
+
+/*独自クラスのスタイル*/
+
+#sidebar, .dialog_sidebar {
+    background-color: #f7f7f7;
+    border-right: 1px solid #dddddd;
+}
+
+.sidebar_button {
+    height: 45px;
+    border: none;
+    text-align: left;
+    text-decoration: underline;
+    padding: 0 0 0 10px;
+    font-size: 15px;
+    background-color: transparent;
+}
+.sidebar_button:hover {
+    text-decoration: none;
+    background-color: #eeeeee;
+}
+
+#sidebar QLabel {
+    font-size: 14px;
+}
+
+#sidebar QListWidget, .dialog_sidebar QListWidget {
+    border: none;
+}
+#sidebar QListWidget::item {
+    height: 30px;
+    font-size: 14px;
+}
+
+#main_tab_bar::tab {
+    width: 135px;
+    height: 35px;
+    padding: 0 30px 0 10px;
+}
+
+.header_bar {
+    background-color: #ffffff;
+    border-bottom: 1px solid #dddddd;
+}
+
+.header_bar QComboBox {
+    height: 24px;
+}
+
+.header_bar QLabel {
+    font-size: 14px;
+}
+
+.header_bar .search_label {
+    font-size: 12px;
+}
+
 .text_button, .delete_button {
+    color: #666666;
     text-decoration: underline;
 }
 .text_button:hover, .delete_button:hover {
@@ -153,6 +253,7 @@ QToolButton:hover, .borderless_button:hover {
 #operation_list {
     border: none;
     border-right: 1px solid #dddddd;
+    border-radius: 0;
     background-color: #ffffff;
 }
 #operation_list::item {
@@ -160,18 +261,17 @@ QToolButton:hover, .borderless_button:hover {
     border-bottom: 1px solid #eeeeee;
 }
 
-QGraphicsView {
-    border: none;
-    background-color: #ffffff;
-}
-
 .placeholder_label {
     color: #888888;
     font-size: 18px;
 }
 
+QTabWidget .dialog_sidebar {
+    background-color: #ffffff;
+}
+
 .scroll_content {
-    background-color: #f7f7f7;
+    background-color: #ffffff;
 }
 
 .informational_text {
@@ -179,23 +279,15 @@ QGraphicsView {
     font-size: 12px;
 }
 
-.popup_frame {
-    background-color: #f7f7f7;
-    border: 1px solid #cccccc;
-}
-
-QTextBrowser {
-    background-color: #ffffff;
-}
-
 .ok_button {
-    background-color: #55aaff;
-    border-color: #99ccff;
+    background-color: #3388dd;
+    border-color: #3388dd;
     color: #ffffff;
-    padding: 5px 15px 5px 15px;
+    padding: 5px 20px 5px 20px;
 }
 .ok_button:hover {
-    background-color: #99ccff;
+    background-color: #55aaff;
+    border-color: #55aaff;
 }
 
 .delete_button {
