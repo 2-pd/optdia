@@ -31,13 +31,6 @@ class TrainPicker(QDialog):
         super().__init__(parent, Qt.Popup)
         self.selected_train_id = None
 
-        # 背景をライトグレーに設定
-        # 子要素が背景色を引き継がないよう明示的に白を指定
-        self.setStyleSheet("""
-            QDialog { background-color: #f7f7f7; }
-            QLineEdit, QListWidget { background-color: #ffffff; }
-        """)
-
         layout = QVBoxLayout(self)
         layout.setContentsMargins(5, 5, 5, 5)
         layout.setSpacing(2)
@@ -81,13 +74,13 @@ class TrainPicker(QDialog):
                     continue
 
             tt_short = (tt.get("train_type_short_name") or tt.get("train_type_name") or "") if tt else ""
-            tt_display = f"<font color='{tt_color}'>{tt_short}</font>"
+            tt_display = f"<span style='color: {tt_color}'>{tt_short}</span>"
 
             if first_stop:
                 seid = first_stop.get("station_entry_id")
                 sid = getattr(project, "station_entry_to_station_id", {}).get(seid, first_stop.get("station_id"))
                 s_name = project.stations.get(sid, {}).get("station_name", sid or "")
-                display_text = f"{num} {tt_display} <font color='#666666'>({s_name} {first_stop['departure_time'][:5]}発)</font>"
+                display_text = f"{num} {tt_display} <span style='color: #666666'>({s_name} {first_stop['departure_time'][:5]}発)</span>"
                 search_text = f"{num} {tt_short} {s_name}"
             else:
                 display_text = f"{num} {tt_display}"
@@ -330,6 +323,7 @@ class DiagramPicker(QDialog):
         scroll.setWidgetResizable(True)
         scroll.setStyleSheet("QScrollArea { border: none; }")
         scroll_content = QWidget()
+        scroll_content.setProperty("class", "scroll_content")
         self.scroll_layout = QVBoxLayout(scroll_content)
         self.scroll_layout.setAlignment(Qt.AlignTop)
 
@@ -499,7 +493,7 @@ class TrainTypePicker(QDialog):
         self.list_widget.setItemDelegate(HtmlDelegate(self))
 
         # 「設定しない」アイテムの追加
-        none_item = QListWidgetItem("<font color='#888888'>設定しない</font>")
+        none_item = QListWidgetItem("<span style='color: #888888;'>設定しない</span>")
         none_item.setData(Qt.UserRole, None)
         self.list_widget.addItem(none_item)
 
@@ -508,7 +502,7 @@ class TrainTypePicker(QDialog):
             name, train_name = tt.get("train_type_name", ""), tt.get("train_name")
             color, bg_color = tt.get("main_color", "#333333"), tt.get("background_color", "#ffffff")
             display_name = f"{name} {train_name}" if train_name else name
-            item = QListWidgetItem(f"<font color='{color}'>{display_name}</font>")
+            item = QListWidgetItem(f"<span style='color: {color};'>{display_name}</span>")
             item.setData(Qt.UserRole, tt_id)
             item.setBackground(QColor(bg_color))
             self.list_widget.addItem(item)
@@ -536,7 +530,7 @@ class DragDropListWidget(QListWidget):
         self.parent_dialog = parent_dialog
         self.setDragDropMode(QListWidget.InternalMove)
         self.setDefaultDropAction(Qt.MoveAction)
-        self.setStyleSheet("border: none;")
+        self.setStyleSheet("QListWidget { border: none; }")
 
     def dropEvent(self, event):
         # ドラッグ＆ドロップでアイテムが移動される前に、現在のウィジェットの状態を保存
@@ -558,13 +552,12 @@ class OperationItemWidget(QWidget):
         layout.setContentsMargins(0, 2, 0, 2)
 
         self.group_box = QGroupBox(f"{index_1based}つ目の運用")
-        self.group_box.setStyleSheet("QGroupBox { border: 1px solid #aaa; border-radius: 4px; margin-top: 8px; background-color: #f7f7f7; padding-top: 2px; } QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; padding: 0 5px; background-color: #f7f7f7; }")
         group_layout = QVBoxLayout(self.group_box)
         group_layout.setContentsMargins(5, 10, 5, 0)
 
         # 1行目: 「運用グループ」を選択するコンボボックス
         self.group_combo = QComboBox()
-        self.group_combo.setStyleSheet("QComboBox { border: 1px solid #aaa; border-radius: 3px; padding: 2px; min-height: 24px; }")
+        self.group_combo.setStyleSheet("QComboBox { padding: 2px; min-height: 24px; }")
         self.group_combo.addItem("運用グループを選択", None)
         diagram = self.dialog.project.diagrams.get(self.dialog.diagram_id, {})
         operation_groups = diagram.get("operation_groups", {})
@@ -576,7 +569,7 @@ class OperationItemWidget(QWidget):
 
         # 2行目: 「運用」を選択するコンボボックス
         self.op_combo = QComboBox()
-        self.op_combo.setStyleSheet("QComboBox { border: 1px solid #aaa; border-radius: 3px; padding: 2px; min-height: 24px; }")
+        self.op_combo.setStyleSheet("QComboBox { padding: 2px; min-height: 24px; }")
         self.op_combo.addItem("運用を選択", None)
         group_layout.addWidget(self.op_combo)
 
@@ -734,7 +727,7 @@ class OperationPickerDialog(QDialog):
 
         # 「運用の追加・編集」ボタン (枠線なし、下線)
         self.edit_btn = QPushButton("運用の追加・編集")
-        self.edit_btn.setProperty("class", "borderless_button")
+        self.edit_btn.setProperty("class", "text_button")
         self.edit_btn.clicked.connect(self._on_edit_clicked)
         layout.addWidget(self.edit_btn)
 
@@ -897,7 +890,7 @@ class TrackPicker(QDialog):
 
 # 連続する列車の編集ダイアログ
 class SubsequentTrainDialog(QDialog):
-    def __init__(self, parent, project: OptDiaProject, d_train: dict, m_train: dict, diagram_id: str, 
+    def __init__(self, parent, project: OptDiaProject, d_train: dict, m_train: dict, diagram_id: str,
                  route_id: str, direction: str):
         super().__init__(parent)
         self.project = project
@@ -926,6 +919,7 @@ class SubsequentTrainDialog(QDialog):
         scroll.setStyleSheet("QScrollArea { border: none; }")
 
         scroll_content = QWidget()
+        scroll_content.setProperty("class", "scroll_content")
         self.scroll_layout = QVBoxLayout(scroll_content)
         self.scroll_layout.setAlignment(Qt.AlignTop)
 
@@ -1132,7 +1126,7 @@ class SubsequentTrainDialog(QDialog):
         """列車IDに基づき、ボタンに表示する情報を取得する"""
         route_id, direction, train_id = identifier.get("route_id"), identifier.get("direction"), identifier.get("train_id")
         if not all([route_id, direction, train_id]): 
-            return "<font color='#888888'>列車を選択してください</font>"
+            return "<span style='color: #888888;'>列車を選択してください</span>"
 
         route = self.project.routes.get(route_id)
         if not route: return "不明な運行系統"
@@ -1146,7 +1140,7 @@ class SubsequentTrainDialog(QDialog):
         tt = self.project.train_types.get(m_train.get("train_type_id"))
         tt_color = tt.get("main_color", "#333333") if tt else "#333333"
         tt_short = (tt.get("train_type_short_name") or tt.get("train_type_name") or "") if tt else ""
-        tt_display = f"<font color='{tt_color}'>{tt_short}</font>"
+        tt_display = f"<span style='color: {tt_color};'>{tt_short}</span>"
 
         # 始発駅と時刻
         first_stop = next((s for s in m_train.get("stops", []) if s.get("departure_time")), None)
@@ -1154,7 +1148,7 @@ class SubsequentTrainDialog(QDialog):
             seid = first_stop.get("station_entry_id")
             sid = getattr(self.project, "station_entry_to_station_id", {}).get(seid, first_stop.get("station_id"))
             s_name = self.project.stations.get(sid, {}).get("station_name", sid or "")
-            return f"{num} {tt_display} <font color='#666666'>({s_name} {first_stop['departure_time'][:5]}発)</font>"
+            return f"{num} {tt_display} <span style='color: #666666;'>({s_name} {first_stop['departure_time'][:5]}発)</span>"
         return f"{num} {tt_display}"
 
 
@@ -1163,7 +1157,7 @@ class NotePopup(QDialog):
     def __init__(self, parent, initial_text):
         super().__init__(parent, Qt.Popup)
         self.setFixedSize(200, 200)
-        self.setStyleSheet("QDialog { background-color: #ffffff; border: 1px solid #dddddd; }")
+        self.setStyleSheet("QDialog { border: 1px solid #dddddd; }")
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(5, 10, 5, 10)

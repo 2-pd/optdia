@@ -1,4 +1,4 @@
-/* 各種ウィジェットの基本スタイル */
+/* 各種Qtウィジェットの基本スタイル */
 
 QWidget {
     color: #333333;
@@ -30,7 +30,7 @@ QGraphicsView {
     background-color: #ffffff;
 }
 
-QMenu, QPushButton, QLineEdit, QComboBox, QAbstractSpinBox, .popup_frame {
+QMenu, QPushButton, QLineEdit, QComboBox, QPlainTextEdit, QAbstractSpinBox, QGroupBox, .popup_frame {
     background-color: #ffffff;
     border: 1px solid #dddddd;
 }
@@ -75,12 +75,32 @@ QToolButton:hover, .borderless_button:hover {
     background-color: #eeeeee;
 }
 
-QLineEdit, QComboBox, QAbstractSpinBox {
+QLineEdit, QComboBox, QPlainTextEdit, QAbstractSpinBox {
     padding: 2px;
     border-radius: 2px;
 }
 QComboBox, QAbstractSpinBox {
     background-color: transparent;
+}
+
+QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {
+    width: 16px;
+    subcontrol-origin: border;
+}
+QAbstractSpinBox::up-arrow, QAbstractSpinBox::down-arrow {
+    image: none;
+    width: 0px;
+    height: 0px;
+    border-left: 4px solid #ffffff;
+    border-right: 4px solid #ffffff;
+}
+QAbstractSpinBox::up-arrow {
+    border-bottom: 4px solid #cccccc;
+    margin-bottom: 4px;
+}
+QAbstractSpinBox::down-arrow {
+    border-top: 4px solid #cccccc;
+    margin-top: 4px;
 }
 
 QCheckBox::indicator {
@@ -117,6 +137,18 @@ QRadioButton::indicator::checked {
 QRadioButton::indicator:disabled {
     border-color: #dddddd;
     background-color: #dddddd;
+}
+
+QGroupBox {
+    margin-top: 8px;
+    padding-top: 2px;
+    border-radius: 6px;
+}
+QGroupBox::title {
+    padding: 0 5px;
+    background-color: #ffffff;
+    subcontrol-origin: margin;
+    subcontrol-position: top left;
 }
 
 QTextBrowser {
@@ -248,6 +280,19 @@ QToolTip {
 .text_button:hover, .delete_button:hover {
     background-color: transparent;
     text-decoration: none;
+}
+
+AccordionWidget {
+    border: 1px solid #dddddd;
+    border-radius: 6px;
+}
+.accordion_header {
+    text-align: left;
+    padding: 8px 10px;
+    border: 1px solid #dddddd;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: bold;
 }
 
 #operation_list {

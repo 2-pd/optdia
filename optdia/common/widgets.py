@@ -305,6 +305,7 @@ class AccordionWidget(QWidget):
         super().__init__(parent)
         self._is_expanded = False
 
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True) # スタイルシートの有効化
         self._main_layout = QVBoxLayout(self)
         self._main_layout.setContentsMargins(0, 0, 0, 0)
         self._main_layout.setSpacing(0)
@@ -320,20 +321,7 @@ class AccordionWidget(QWidget):
         self.header_button = QPushButton(title)
         self.header_button.setIcon(self.accordion_icon)
         self.header_button.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-        self.header_button.setStyleSheet("""
-            QPushButton {
-                border: 1px solid #cccccc;
-                border-radius: 0px;
-                background-color: #eeeeee;
-                text-align: left;
-                padding: 6px 10px;
-                font-size: 13px;
-                font-weight: bold;
-            }
-            QPushButton:hover {
-                background-color: #dddddd;
-            }
-        """)
+        self.header_button.setProperty("class", "accordion_header")
         self.header_button.setCursor(Qt.PointingHandCursor)
         self.header_button.clicked.connect(self.toggle)
         self._main_layout.addWidget(self.header_button)
@@ -369,8 +357,10 @@ class AccordionWidget(QWidget):
 
         if expanded:
             self.header_button.setIcon(self.flipped_accordion_icon)
+            self.header_button.setStyleSheet("border-bottom-left-radius: 0; border-bottom-right-radius: 0;")
         else:
             self.header_button.setIcon(self.accordion_icon)
+            self.header_button.setStyleSheet("")
 
     def is_expanded(self) -> bool:
         return self._is_expanded

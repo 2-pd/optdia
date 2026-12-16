@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QComboBox, QSpinBox, QTableWidget, QTableWidgetItem,
     QPushButton, QHeaderView, QMessageBox, QWidget, QListWidget, QListWidgetItem,
-    QFrame, QCheckBox, QTextEdit, QScrollArea,
+    QFrame, QCheckBox, QPlainTextEdit, QScrollArea,
     QRadioButton, QButtonGroup, QDialogButtonBox, QProgressDialog, QApplication,
     QGridLayout
 )
@@ -1530,7 +1530,7 @@ class OperationPickerDialog(QDialog):
                 op_numbers.append(op_num)
 
             joined_op_numbers = "+".join(op_numbers)
-            display_html = f"<b><font color='{tt_color}'>{num}</font></b> ({joined_op_numbers})"
+            display_html = f"<b style='color: {tt_color};'>{num}</b> ({joined_op_numbers})"
             items.append((display_html, cand["valid_ops"]))
 
         return items
@@ -1714,7 +1714,7 @@ class AddShuntingOperationDialog(QDialog):
         lbl_note = QLabel("備考:")
         main_layout.addWidget(lbl_note)
 
-        self.txt_note = QTextEdit()
+        self.txt_note = QPlainTextEdit()
         self.txt_note.setMaximumHeight(80)
         main_layout.addWidget(self.txt_note)
 
@@ -2401,7 +2401,7 @@ class EditShuntingOperationDialog(QDialog):
         lbl_note = QLabel("備考:")
         main_layout.addWidget(lbl_note)
 
-        self.txt_note = QTextEdit()
+        self.txt_note = QPlainTextEdit()
         self.txt_note.setMaximumHeight(80)
         self.txt_note.setPlainText(self.shunting_entry.get("note", ""))
         main_layout.addWidget(self.txt_note)

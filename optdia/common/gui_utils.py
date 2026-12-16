@@ -1,5 +1,5 @@
-from PySide6.QtCore import Qt, QSize
-from PySide6.QtGui import QColor, QPainter, QPixmap, QTextDocument, QAbstractTextDocumentLayout
+from PySide6.QtCore import Qt, QSize, QRectF
+from PySide6.QtGui import QColor, QPainter, QPixmap, QPalette, QTextDocument, QAbstractTextDocumentLayout, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import QStyledItemDelegate, QStyleOptionViewItem, QStyle
 
 
@@ -63,33 +63,91 @@ def simulate_deuteranopia(color_hex: str) -> str:
 
 # リストボックス内の HTML (Rich Text) をレンダリングするためのデリゲート
 class HtmlDelegate(QStyledItemDelegate):
+    def __init__(self, parent=None, force_selected_color: bool = True):
+        super().__init__(parent)
+        self.selected_bg_color = QColor("#3388dd")     # 選択時の背景色
+        self.hover_bg_color = QColor("#eeeeee")        # ホバー時の背景色
+        self.default_bg_color = QColor(Qt.transparent) # 非選択時の背景色
+
+        self.selected_text_color = QColor("#ffffff")   # 選択時の文字色
+        self.default_text_color = QColor("#333333")    # 非選択時のデフォルト文字色
+
+        self.border_radius = 4.0  # 角丸の半径（px）
+        self.margin = 2           # 要素周囲の余白（px）
+
+        self.force_selected_color = force_selected_color # 選択時に全体を単一色で上書きするか否か
+
     def paint(self, painter, option, index):
         options = QStyleOptionViewItem(option)
         self.initStyleOption(options, index)
 
         painter.save()
+        # 角丸のフチを滑らかにする
+        painter.setRenderHint(QPainter.Antialiasing, True)
+
+        # 1. 状態に応じた背景色・文字色の決定
+        is_selected = bool(options.state & QStyle.State_Selected)
+        is_hovered = bool(options.state & QStyle.State_MouseOver)
+
+        if is_selected:
+            bg_color = self.selected_bg_color
+            text_color = self.selected_text_color
+        elif is_hovered:
+            bg_color = self.hover_bg_color
+            text_color = self.default_text_color
+        else:
+            bg_color = self.default_bg_color
+            text_color = self.default_text_color
+
+        # 2. 角丸背景の描画
+        bg_rect = QRectF(options.rect).adjusted(
+            self.margin, self.margin, -self.margin, -self.margin
+        )
+        if bg_color != Qt.transparent:
+            painter.setPen(Qt.NoPen)  # 枠線なし
+            painter.setBrush(bg_color)
+            painter.drawRoundedRect(bg_rect, self.border_radius, self.border_radius)
+
+        # 3. HTMLドキュメントの準備
         doc = QTextDocument()
         doc.setDefaultFont(options.font)
         doc.setHtml(options.text)
 
-        # 背景（選択状態など）の描画
-        options.text = ""
-        style = options.widget.style()
-        style.drawControl(QStyle.CE_ItemViewItem, options, painter)
+        if is_selected and self.force_selected_color:
+            # 選択時は全体を単一色で上書き
+            cursor = QTextCursor(doc)
+            cursor.select(QTextCursor.Document)
+            fmt = QTextCharFormat()
+            fmt.setForeground(self.selected_text_color)
+            cursor.mergeCharFormat(fmt)
 
-        # テキストの描画位置調整（垂直中央揃え）
+        ctx = QAbstractTextDocumentLayout.PaintContext()
+        ctx.palette.setColor(QPalette.Text, text_color)
+
+        # 4. テキストの描画位置調整（余白分を考慮して垂直中央揃え）
+        style = options.widget.style()
         text_rect = style.subElementRect(QStyle.SE_ItemViewItemText, options, options.widget)
-        painter.translate(text_rect.left(), text_rect.top() + (text_rect.height() - doc.size().height()) / 2)
-        doc.documentLayout().draw(painter, QAbstractTextDocumentLayout.PaintContext())
+        left_padding = text_rect.left() + self.margin + 2  # 左側に少しパディングを追加
+
+        painter.translate(
+            left_padding,
+            options.rect.top() + (options.rect.height() - doc.size().height()) / 2,
+        )
+        doc.documentLayout().draw(painter, ctx)
+
         painter.restore()
 
     def sizeHint(self, option, index):
         options = QStyleOptionViewItem(option)
         self.initStyleOption(options, index)
+
         doc = QTextDocument()
         doc.setDefaultFont(options.font)
         doc.setHtml(options.text)
-        return QSize(doc.idealWidth(), doc.size().height() + 4)  # 少し余白を追加
+
+        # 上下の余白分を高さにプラスする
+        height = int(doc.size().height()) + 4 + (self.margin * 2)
+        return QSize(int(doc.idealWidth()) + 12, height)
 
 
 # 指定した色で塗りつぶされた正方形のピクスマップを作成するヘルパー関数

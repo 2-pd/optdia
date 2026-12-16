@@ -2,7 +2,7 @@ import re
 import zoneinfo
 from PySide6.QtCore import Qt, QDate, QEvent
 from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QTextEdit,
+    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
     QPushButton, QTabWidget, QWidget, QDateEdit, QComboBox,
     QListWidget, QListWidgetItem, QGroupBox, QFormLayout, QAbstractItemView
 )
@@ -191,13 +191,13 @@ class ProjectPropertiesDialog(QDialog):
 
         # 説明
         layout.addWidget(QLabel("説明:"))
-        self.description_edit = QTextEdit(self.project.metadata.get("description", ""))
+        self.description_edit = QPlainTextEdit(self.project.metadata.get("description", ""))
         layout.addWidget(self.description_edit)
         layout.addSpacing(10)
 
         # ライセンス
         layout.addWidget(QLabel("ライセンス:"))
-        self.license_edit = QTextEdit(self.project.metadata.get("license_text", ""))
+        self.license_edit = QPlainTextEdit(self.project.metadata.get("license_text", ""))
         layout.addWidget(self.license_edit)
 
         self.tab_widget.addTab(basic_tab, "基本情報")

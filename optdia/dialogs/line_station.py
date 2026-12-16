@@ -637,7 +637,7 @@ class AddTrackDialog(QDialog):
             self.warning_label.setText("発着番線IDが既に現在の駅で使用されています")
             self.id_edit.setStyleSheet("background-color: #ffeeee;")
             return
-        
+
         if not track_name:
             self.warning_label.setText("発着番線名を入力してください")
             self.number_edit.setStyleSheet("background-color: #ffeeee;")
@@ -720,7 +720,7 @@ class EditTrackDialog(QDialog):
         if not track_short_name:
             QMessageBox.warning(self, "エラー", "発着番線名の省略表記を入力してください。")
             return
-        
+
         super().accept()
 
 
@@ -781,18 +781,18 @@ class LineStationEditorDialog(QDialog):
         left_layout.setSpacing(5)
 
         left_layout.addWidget(QLabel("<b>路線の一覧</b>"))
-        
+
         # 路線リスト
         self.line_list_widget = QListWidget()
         self.line_list_widget.setStyleSheet("font-size: 14px;")
-        self.line_list_widget.setItemDelegate(HtmlDelegate(self))
+        self.line_list_widget.setItemDelegate(HtmlDelegate(self, force_selected_color=False))
         self.line_list_widget.setDragDropMode(QListWidget.InternalMove)
         self.line_list_widget.itemSelectionChanged.connect(self._on_line_selected)
         self.line_list_widget.model().rowsMoved.connect(self._on_lines_reordered)
         self.line_list_widget.setContextMenuPolicy(Qt.CustomContextMenu)
         self.line_list_widget.customContextMenuRequested.connect(self._on_line_list_context_menu)
         left_layout.addWidget(self.line_list_widget)
-        
+
         # 路線追加ボタン
         self.add_line_button = QPushButton("路線の追加")
         self.add_line_button.clicked.connect(self._on_add_line)
@@ -885,7 +885,7 @@ class LineStationEditorDialog(QDialog):
 
         # 1つ目の垂直配置レイアウト
         left_vertical_layout = QVBoxLayout()
-        
+
         # 駅の1文字表記入力欄
         station_initial_layout = QHBoxLayout()
         station_initial_layout.addWidget(HelpLabel("駅の1文字表記:", "1文字表記はその駅を始発・終着とする列車が設定されている駅と路線の分岐駅で必須です"))
@@ -1229,7 +1229,7 @@ class LineStationEditorDialog(QDialog):
         self.add_line_agency_button.setEnabled(enabled)
         self.delete_line_agency_button.setEnabled(enabled)
         self.edit_agencies_button.setEnabled(enabled)
-        
+
         if not enabled:
             self.line_name_edit.blockSignals(True)
             self.line_type_combo.blockSignals(True)
@@ -1318,8 +1318,8 @@ class LineStationEditorDialog(QDialog):
             name = line.get("line_name", "")
             color = line.get("line_color", "#333333")
             # 記号部分を路線の色で着色するHTML
-            display_text = f"<font color='{color}'><b>[{symbol}]</b></font><font color='#333333'> {name}</font>" if symbol else name
-            
+            display_text = f"<b style='color: {color};'>[{symbol}]</b> {name}" if symbol else name
+
             item = QListWidgetItem(display_text)
             item.setData(Qt.UserRole, line_id)
             self.line_list_widget.addItem(item)
@@ -1336,7 +1336,7 @@ class LineStationEditorDialog(QDialog):
         for i in range(self.line_list_widget.count()):
             item = self.line_list_widget.item(i)
             new_order.append(item.data(Qt.UserRole))
-        
+
         self.project.lines_order = new_order
         if hasattr(self.parent(), "set_modified"):
             self.parent().set_modified(True)
@@ -1350,14 +1350,14 @@ class LineStationEditorDialog(QDialog):
         old_station_entries = self.current_selected_line_data.get("station_entries", [])
         # IDをキーにした辞書に変換して、既存の属性（駅ナンバリング等）を保持できるようにする
         station_map = {s["station_entry_id"]: s for s in old_station_entries if "station_entry_id" in s}
-        
+
         new_station_entries = []
         for i in range(self.station_list_widget.count()):
             item = self.station_list_widget.item(i)
             eid = item.data(Qt.UserRole)
             if eid in station_map:
                 new_station_entries.append(station_map[eid])
-        
+
         self.current_selected_line_data["station_entries"] = new_station_entries
         if hasattr(self.parent(), "set_modified"):
             self.parent().set_modified(True)
@@ -1437,7 +1437,7 @@ class LineStationEditorDialog(QDialog):
                 symbol = line_data.get("line_symbol") or ""
                 name = line_data.get("line_name", "")
                 color = line_data.get("line_color", "#333333")
-                display_text = f"<font color='{color}'><b>[{symbol}]</b></font> {name}" if symbol else name
+                display_text = f"<b style='color: {color};'>[{symbol}]</b> {name}" if symbol else name
                 selected_items[0].setText(display_text)
 
     def _on_line_type_changed(self, index: int):
@@ -1463,7 +1463,7 @@ class LineStationEditorDialog(QDialog):
                 symbol = line_data.get("line_symbol") or ""
                 name = line_data.get("line_name", "")
                 color = line_data.get("line_color", "#333333")
-                display_text = f"<font color='{color}'><b>[{symbol}]</b></font> {name}" if symbol else name
+                display_text = f"<b style='color: {color};'>[{symbol}]</b> {name}" if symbol else name
                 selected_items[0].setText(display_text)
 
     def _on_inbound_direction_changed(self, state: int):
@@ -1489,13 +1489,13 @@ class LineStationEditorDialog(QDialog):
         """色が変更されたときにプロジェクトデータとリスト表示を更新する"""
         if self.current_selected_line_data:
             self.current_selected_line_data["line_color"] = new_color_hex
-            
+
             # リスト側の色表示も更新する
             selected_items = self.line_list_widget.selectedItems()
             if selected_items:
                 symbol = self.current_selected_line_data.get("line_symbol") or ""
                 name = self.current_selected_line_data.get("line_name", "")
-                display_text = f"<font color='{new_color_hex}'><b>[{symbol}]</b></font> {name}" if symbol else name
+                display_text = f"<b style='color: {new_color_hex};'>[{symbol}]</b> {name}" if symbol else name
                 selected_items[0].setText(display_text)
 
             if hasattr(self.parent(), "set_modified"):
@@ -1667,15 +1667,15 @@ class LineStationEditorDialog(QDialog):
 
         station_id = line_station_item.get("station_id")
         station_data = self.project.stations.get(station_id)
-        
+
         if not station_data:
             self._set_station_editing_enabled(False)
             return
 
         self._set_station_editing_enabled(True)
-        
+
         self.station_id_edit.setText(station_id)
-        
+
         # UI更新中のシグナルをブロック
         self.station_name_edit.blockSignals(True)
         self.station_kana_edit.blockSignals(True)
@@ -1771,10 +1771,10 @@ class LineStationEditorDialog(QDialog):
         if not station_id: return
         station_data = self.project.stations.get(station_id)
         if not station_data: return
-        
+
         station_data["station_name"] = self.station_name_edit.text()
         station_data["station_name_kana"] = self.station_kana_edit.text()
-        
+
         initial_text = self.station_initial_edit.text().strip()
         station_data["station_initial"] = initial_text if initial_text else None
         code_text = self.station_code_edit.text().strip()
@@ -1789,7 +1789,7 @@ class LineStationEditorDialog(QDialog):
         station_data["latitude"] = lat_val if lat_val != -90.000001 else None
         lon_val = self.longitude_spin.value()
         station_data["longitude"] = lon_val if lon_val != -180.000000 else None
-        
+
         # リストの表示更新は、該当する項目が選択されている場合のみ行う
         selected_items = self.station_list_widget.selectedItems()
         if selected_items:
@@ -1835,19 +1835,19 @@ class LineStationEditorDialog(QDialog):
         line_station_item = next((s for s in self.current_selected_line_data.get("station_entries", []) 
                                   if s.get("station_entry_id") == station_entry_id), None)
         if not line_station_item: return
-        
+
         num = self.station_number_edit.text().strip()
         line_station_item["station_number"] = num if num else None
 
         km_val = self.operating_kilometers_spin.value()
         line_station_item["operating_kilometers"] = km_val if km_val != -0.1 else None
-        
+
         val = self.running_time_spin.value()
         line_station_item["absolute_standard_running_time"] = val if val != -1 else None
 
         line_station_item["inbound_main_track"] = self.inbound_track_combo.currentData()
         line_station_item["outbound_main_track"] = self.outbound_track_combo.currentData()
-        
+
         self._update_station_list_item_display(selected_items[0], station_entry_id)
 
         if hasattr(self.parent(), "set_modified"):
@@ -1926,10 +1926,10 @@ class LineStationEditorDialog(QDialog):
             track_data["track_name"] = dialog.number_edit.text().strip()
             track_data["track_short_name"] = dialog.short_number_edit.text().strip()
             track_data["available_for_passengers"] = dialog.available_for_passengers_checkbox.isChecked()
-            
+
             self._populate_track_list(station_data)
             self._on_station_selected()
-            
+
             # 編集していた項目を再選択する
             for i in range(self.track_list_widget.count()):
                 if self.track_list_widget.item(i).data(Qt.UserRole) == track_id:
@@ -2004,7 +2004,7 @@ class LineStationEditorDialog(QDialog):
                 if any(s.get("station_id") == sid for s in other_line.get("station_entries", [])):
                     is_used_elsewhere = True
                     break
-            
+
             if not is_used_elsewhere and sid in self.project.stations:
                 del self.project.stations[sid]
 
@@ -2013,7 +2013,7 @@ class LineStationEditorDialog(QDialog):
             self.current_selected_line_id = None
             self.current_selected_line_data = None
         self._populate_line_list()
-        
+
         if hasattr(self.parent(), "set_modified"):
             self.parent().set_modified(True)
 
@@ -2358,7 +2358,7 @@ class LineStationEditorDialog(QDialog):
 
         # 5. UIの更新
         self._populate_station_list(self.current_selected_line_data)
-        
+
         if hasattr(self.parent(), "set_modified"):
             self.parent().set_modified(True)
 
@@ -2410,7 +2410,7 @@ class LineStationEditorDialog(QDialog):
             # UIの更新
             self._populate_track_list(station_data)
             self._on_station_selected()
-            
+
             if hasattr(self.parent(), "set_modified"):
                 self.parent().set_modified(True)
 
@@ -2428,10 +2428,10 @@ class LineStationEditorDialog(QDialog):
             item = self.track_list_widget.item(i)
             tid = item.data(Qt.UserRole)
             new_tracks_order.append(tid)
-        
+
         station_data["tracks_order"] = new_tracks_order
         self._on_station_selected()
-        
+
         if hasattr(self.parent(), "set_modified"):
             self.parent().set_modified(True)
 
@@ -2453,7 +2453,7 @@ class LineStationEditorDialog(QDialog):
         # スタイルの設定
         is_major = station_data.get("is_major_station", False)
         is_signal = station_data.get("is_signal_station", False)
-        
+
         font = item.font()
         if is_signal:
             # 信号場は灰色、太字解除
@@ -2480,7 +2480,7 @@ class LineStationEditorDialog(QDialog):
                 # 新規駅の作成
                 station_id = dialog.station_id_edit.text().strip()
                 station_name = dialog.station_name_edit.text().strip()
-                
+
                 self.project.stations[station_id] = {
                     "station_id": station_id,
                     "station_name": station_name, # 駅名
@@ -2531,7 +2531,7 @@ class LineStationEditorDialog(QDialog):
 
             # 選択中の路線の駅リストに追加
             station_entries = self.current_selected_line_data.get("station_entries", [])
-            
+
             station_entry_id = generate_random_id(12)
             station_entries.append({
                 "station_entry_id": station_entry_id,
@@ -2545,7 +2545,7 @@ class LineStationEditorDialog(QDialog):
             if hasattr(self.project, "station_entry_to_station_id"):
                 self.project.station_entry_to_station_id[station_entry_id] = new_station_id
             self.current_selected_line_data["station_entries"] = station_entries
-            
+
             # UI更新
             self._populate_station_list(self.current_selected_line_data)
 

@@ -107,7 +107,7 @@ class TrainTypeEditorDialog(QDialog):
         self.tt_editor_page = QWidget()
         self.tt_editor_layout = QVBoxLayout(self.tt_editor_page)
         self.tt_editor_layout.setContentsMargins(10, 10, 10, 10)
- 
+
         # フォームコンテナ
         self.tt_form_container = QWidget()
         self.tt_form_layout = QFormLayout(self.tt_form_container)
@@ -326,7 +326,7 @@ class TrainTypeEditorDialog(QDialog):
         train_name = tt_data["train_name"]
         display_name = f"{name} {train_name}" if train_name else name
         main_color = tt_data.get("main_color", "#333333")
-        html_text = f"<font color='{main_color}'>{display_name}</font>"
+        html_text = f"<span style='color: {main_color};'>{display_name}</span>"
         selected_items[0].setText(html_text)
 
         if hasattr(self.parent(), "set_modified"):
@@ -368,7 +368,7 @@ class TrainTypeEditorDialog(QDialog):
             bg_color = tt.get("background_color", "#ffffff")
 
             # 文字色を反映したHTMLテキストを生成
-            html_text = f"<font color='{main_color}'>{display_name}</font>"
+            html_text = f"<span style='color: {main_color};'>{display_name}</span>"
 
             item = QListWidgetItem(html_text)
             item.setData(Qt.UserRole, tt_id)
