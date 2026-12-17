@@ -1,7 +1,7 @@
 import copy
 import html
 import re
-from PySide6.QtCore import Qt, QModelIndex, QSize
+from PySide6.QtCore import Qt, QModelIndex, QSize, QPoint
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView, QDialog, QVBoxLayout, QHBoxLayout, QPushButton, QGroupBox, QLineEdit,
@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 )
 from common.gui_utils import HtmlDelegate
 from core.project import OptDiaProject, generate_random_id
+from core.settings import AppSettings
 from dialogs.operation import VehicleOperationEditorDialog
 
 def _emit_model_all_data_changed(model):
@@ -1572,6 +1573,50 @@ class DuplicateTrainWithConditionsDialog(QDialog):
         self.ok_btn.clicked.connect(self._on_ok_clicked)
         self.cancel_btn.clicked.connect(self.reject)
 
+    def _on_variable_clicked(self, var_text: str):
+        """変数リンクがクリックされたときにフォーカス中の付番規則テキストボックスへ挿入する"""
+        if self.inbound_pattern_edit.hasFocus():
+            self.inbound_pattern_edit.insert(var_text)
+        elif self.outbound_pattern_edit.hasFocus():
+            self.outbound_pattern_edit.insert(var_text)
+
+    def _on_history_btn_clicked(self):
+        """過去に使用した付番規則をポップアップ表示する"""
+        patterns = AppSettings().load_train_number_patterns()
+
+        popup = QDialog(self, Qt.Popup)
+        layout = QVBoxLayout(popup)
+        layout.setContentsMargins(2, 2, 2, 2)
+        layout.setSpacing(0)
+
+        list_widget = QListWidget()
+        list_widget.setMinimumWidth(360)
+        if not patterns:
+            empty_item = QListWidgetItem("履歴はありません")
+            empty_item.setFlags(Qt.NoItemFlags)
+            list_widget.addItem(empty_item)
+        else:
+            for inbound, outbound in patterns:
+                item = QListWidgetItem(f"上り: {inbound} / 下り: {outbound}")
+                item.setData(Qt.UserRole, (inbound, outbound))
+                list_widget.addItem(item)
+
+        def on_item_clicked(item: QListWidgetItem):
+            data = item.data(Qt.UserRole)
+            if data:
+                inbound, outbound = data
+                self.inbound_pattern_edit.setText(inbound)
+                self.outbound_pattern_edit.setText(outbound)
+                popup.close()
+
+        list_widget.itemClicked.connect(on_item_clicked)
+        layout.addWidget(list_widget)
+
+        popup.adjustSize()
+        btn_center = self.history_btn.mapToGlobal(QPoint(self.history_btn.width() // 2, self.history_btn.height()))
+        popup.move(btn_center.x() - popup.width() // 2, btn_center.y())
+        popup.exec()
+
     def _on_radio_toggled(self, id, checked):
         if checked:
             # 最後の選択肢がカスタム
@@ -2150,7 +2195,7 @@ class AutoGenerateTrainNumberDialog(QDialog):
         self.on_completed = on_completed
 
         self.setWindowTitle("列車番号の自動生成")
-        self.setFixedSize(540, 640)
+        self.resize(540, 640)
 
         main_layout = QVBoxLayout(self)
         main_layout.setContentsMargins(15, 15, 15, 15)
@@ -2167,6 +2212,12 @@ class AutoGenerateTrainNumberDialog(QDialog):
         self.outbound_pattern_edit = QLineEdit()
         self.outbound_pattern_edit.setText("{s}{hh}{mm}{d}")
         main_layout.addWidget(self.outbound_pattern_edit)
+
+        # 2.5. 過去に使用した付番規則
+        self.history_btn = QPushButton("最近使用した付番規則")
+        self.history_btn.setProperty("class", "text_button")
+        self.history_btn.clicked.connect(self._on_history_btn_clicked)
+        main_layout.addWidget(self.history_btn)
 
         # 3. 対象列車:
         main_layout.addWidget(QLabel("対象列車:"))
@@ -2249,19 +2300,24 @@ class AutoGenerateTrainNumberDialog(QDialog):
             "&nbsp;&nbsp;{occ2} : 各運用で始発時刻順に毎時2から付番される偶数カウンター(2桁にゼロ埋め)<br>"
             "&nbsp;&nbsp;{a} : 同じ列車番号が複数存在する場合、始発時刻順にaからアルファベットを付与"
         )
+        desc_text = re.sub(r"(\{[^}]+\})", r'<a href="\1" style="text-decoration: none; color: #3388dd;">\1</a>', desc_text)
         desc_label = QLabel(desc_text)
         desc_label.setProperty("class", "informational_text scroll_content")
         desc_label.setAlignment(Qt.AlignTop)
+        desc_label.setTextInteractionFlags(Qt.LinksAccessibleByMouse)
+        desc_label.setOpenExternalLinks(False)
+        desc_label.setFocusPolicy(Qt.NoFocus)
+        desc_label.linkActivated.connect(self._on_variable_clicked)
 
         desc_scroll = QScrollArea()
         desc_scroll.setWidget(desc_label)
         desc_scroll.setWidgetResizable(True)
         desc_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         desc_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        desc_scroll.setFixedHeight(320)
+        desc_scroll.setFocusPolicy(Qt.NoFocus)
         main_layout.addWidget(desc_scroll)
 
-        main_layout.addStretch()
+        main_layout.addSpacing(20)
 
         # 6. OK and キャンセル ボタン
         btn_layout = QHBoxLayout()
@@ -2275,6 +2331,50 @@ class AutoGenerateTrainNumberDialog(QDialog):
 
         self.ok_btn.clicked.connect(self._on_ok_clicked)
         self.cancel_btn.clicked.connect(self.reject)
+
+    def _on_variable_clicked(self, var_text: str):
+        """変数リンクがクリックされたときにフォーカス中の付番規則テキストボックスへ挿入する"""
+        if self.inbound_pattern_edit.hasFocus():
+            self.inbound_pattern_edit.insert(var_text)
+        elif self.outbound_pattern_edit.hasFocus():
+            self.outbound_pattern_edit.insert(var_text)
+
+    def _on_history_btn_clicked(self):
+        """過去に使用した付番規則をポップアップ表示する"""
+        patterns = AppSettings().load_train_number_patterns()
+
+        popup = QDialog(self, Qt.Popup)
+        layout = QVBoxLayout(popup)
+        layout.setContentsMargins(2, 2, 2, 2)
+        layout.setSpacing(0)
+
+        list_widget = QListWidget()
+        list_widget.setMinimumWidth(360)
+        if not patterns:
+            empty_item = QListWidgetItem("履歴はありません")
+            empty_item.setFlags(Qt.NoItemFlags)
+            list_widget.addItem(empty_item)
+        else:
+            for inbound, outbound in patterns:
+                item = QListWidgetItem(f"上り: {inbound} / 下り: {outbound}")
+                item.setData(Qt.UserRole, (inbound, outbound))
+                list_widget.addItem(item)
+
+        def on_item_clicked(item: QListWidgetItem):
+            data = item.data(Qt.UserRole)
+            if data:
+                inbound, outbound = data
+                self.inbound_pattern_edit.setText(inbound)
+                self.outbound_pattern_edit.setText(outbound)
+                popup.close()
+
+        list_widget.itemClicked.connect(on_item_clicked)
+        layout.addWidget(list_widget)
+
+        popup.adjustSize()
+        btn_center = self.history_btn.mapToGlobal(QPoint(self.history_btn.width() // 2, self.history_btn.height()))
+        popup.move(btn_center.x() - popup.width() // 2, btn_center.y())
+        popup.exec()
 
     def _get_first_timed_stop(self, m_train):
         for stop in m_train.get("stops", []):
@@ -2554,6 +2654,7 @@ class AutoGenerateTrainNumberDialog(QDialog):
 
         inbound_pattern = self.inbound_pattern_edit.text()
         outbound_pattern = self.outbound_pattern_edit.text()
+        AppSettings().add_train_number_pattern(inbound_pattern, outbound_pattern)
         target_type = self.target_trains_combo.currentData()
         overwrite = self.overwrite_check.isChecked()
 

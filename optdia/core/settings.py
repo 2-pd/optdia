@@ -6,6 +6,7 @@ class AppSettings:
     アプリケーションの設定を管理するクラス。
     """
     MAX_RECENT_FILES = 10 # 最大で10個の最近開いたファイルを保持
+    MAX_TRAIN_NUMBER_PATTERNS = 10 # 最大で10セットの列車番号付番規則履歴を保持
 
     def __init__(self):
         # 組織名とアプリケーション名を使用してQSettingsを初期化
@@ -21,7 +22,7 @@ class AppSettings:
         geometry = self.settings.value("main_window/geometry")
         if geometry:
             window.restoreGeometry(geometry)
-        
+
         state = self.settings.value("main_window/windowState")
         if state:
             window.restoreState(state)
@@ -137,3 +138,25 @@ class AppSettings:
             return int(val)
         except (ValueError, TypeError):
             return None
+
+    def add_train_number_pattern(self, inbound_pattern: str, outbound_pattern: str):
+        """列車番号の付番規則（上り・下りセット）を履歴に追加する"""
+        patterns = self.load_train_number_patterns()
+        entry = [inbound_pattern, outbound_pattern]
+        if entry in patterns:
+            patterns.remove(entry)
+        patterns.insert(0, entry)
+        while len(patterns) > self.MAX_TRAIN_NUMBER_PATTERNS:
+            patterns.pop()
+        self.settings.setValue("train_number/patterns", patterns)
+
+    def load_train_number_patterns(self) -> list[list[str]]:
+        """列車番号の付番規則履歴を読み込む"""
+        patterns = self.settings.value("train_number/patterns", [])
+        if not patterns:
+            return []
+        result = []
+        for item in patterns:
+            if isinstance(item, (list, tuple)) and len(item) == 2:
+                result.append([str(item[0]), str(item[1])])
+        return result
