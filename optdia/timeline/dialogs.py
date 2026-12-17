@@ -1,9 +1,11 @@
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QMarginsF, QRectF, QPoint
+from PySide6.QtGui import QPageLayout, QPageSize, QPdfWriter, QPainter, QFont, QPen, QColor
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QSpinBox, QCheckBox, QPlainTextEdit, QPushButton,
     QComboBox, QRadioButton, QGroupBox, QMessageBox,
-    QListWidget, QListWidgetItem, QFrame, QScrollArea, QWidget
+    QListWidget, QListWidgetItem, QFrame, QScrollArea, QWidget,
+    QButtonGroup, QGridLayout, QProgressDialog, QApplication
 )
 from common.gui_utils import HtmlDelegate
 from core.project import generate_random_id
@@ -1005,3 +1007,370 @@ class AddTrainToOperationDialog(QDialog):
                 )
             self.accept()
 
+
+class ExportTimelinePdfDialog(QDialog):
+    """車両運用表をPDFにエクスポートするダイアログ"""
+
+    LIST_WIDTH = 240
+    OP_NUM_WIDTH = 100
+    OP_SE_WIDTH = 140
+    HEADER_HEIGHT = 40
+    ROW_HEIGHT = 70
+    PAGE_TITLE_HEIGHT = 30
+
+    def __init__(
+        self,
+        filepath: str,
+        header_scene,
+        timeline_scene,
+        op_list_widget: QListWidget,
+        parent=None,
+    ):
+        super().__init__(parent)
+        self.filepath = filepath
+        self.header_scene = header_scene
+        self.timeline_scene = timeline_scene
+        self.op_list_widget = op_list_widget
+
+        self.setWindowTitle("車両運用表をPDFにエクスポート")
+        self.resize(480, 400)
+
+        layout = QVBoxLayout(self)
+
+        # 1. 用紙設定
+        layout.addWidget(QLabel("用紙設定:"))
+        paper_layout = QHBoxLayout()
+        paper_layout.addSpacing(10)
+
+        self.paper_size_combo = QComboBox()
+        self.paper_size_combo.addItem("A4", QPageSize.PageSizeId.A4)
+        self.paper_size_combo.addItem("JIS B4", QPageSize.PageSizeId.JisB4)
+        self.paper_size_combo.addItem("A3", QPageSize.PageSizeId.A3)
+        self.paper_size_combo.setCurrentText("A4")
+        paper_layout.addWidget(self.paper_size_combo)
+        paper_layout.addSpacing(20)
+
+        self.orientation_group = QButtonGroup(self)
+        self.portrait_radio = QRadioButton("縦")
+        self.landscape_radio = QRadioButton("横")
+        self.landscape_radio.setChecked(True)
+        self.orientation_group.addButton(self.portrait_radio)
+        self.orientation_group.addButton(self.landscape_radio)
+        paper_layout.addWidget(self.portrait_radio)
+        paper_layout.addWidget(self.landscape_radio)
+        paper_layout.addStretch()
+
+        layout.addLayout(paper_layout)
+        layout.addSpacing(10)
+
+        # 2. 余白
+        layout.addWidget(QLabel("余白:"))
+        margin_outer_layout = QHBoxLayout()
+        margin_outer_layout.addSpacing(10)
+        margin_grid = QGridLayout()
+
+        def _create_margin_widget(label_text: str):
+            w = QWidget()
+            hl = QHBoxLayout(w)
+            hl.setContentsMargins(0, 0, 0, 0)
+            hl.addWidget(QLabel(label_text))
+            spin = QSpinBox()
+            spin.setRange(0, 50)
+            spin.setValue(10)
+            spin.setSuffix("mm")
+            hl.addWidget(spin)
+            return w, spin
+
+        top_w, self.margin_top_spin = _create_margin_widget("上")
+        left_w, self.margin_left_spin = _create_margin_widget("左")
+        right_w, self.margin_right_spin = _create_margin_widget("右")
+        bottom_w, self.margin_bottom_spin = _create_margin_widget("下")
+
+        margin_grid.addWidget(top_w, 0, 1, Qt.AlignmentFlag.AlignCenter)
+        margin_grid.addWidget(left_w, 1, 0, Qt.AlignmentFlag.AlignCenter)
+        margin_grid.addWidget(right_w, 1, 2, Qt.AlignmentFlag.AlignCenter)
+        margin_grid.addWidget(bottom_w, 2, 1, Qt.AlignmentFlag.AlignCenter)
+
+        margin_outer_layout.addLayout(margin_grid)
+        margin_outer_layout.addStretch()
+
+        layout.addLayout(margin_outer_layout)
+        layout.addSpacing(10)
+
+        # 3. 出力範囲
+        layout.addWidget(QLabel("出力範囲:"))
+        range_layout = QHBoxLayout()
+        range_layout.addSpacing(10)
+
+        self.start_hour_spin = QSpinBox()
+        self.start_hour_spin.setRange(0, 36)
+        self.start_hour_spin.setValue(4)
+        self.start_hour_spin.setSuffix("時")
+        range_layout.addWidget(self.start_hour_spin)
+
+        range_layout.addWidget(QLabel("〜"))
+
+        self.end_hour_spin = QSpinBox()
+        self.end_hour_spin.setRange(0, 36)
+        self.end_hour_spin.setValue(28)
+        self.end_hour_spin.setSuffix("時")
+        range_layout.addWidget(self.end_hour_spin)
+        range_layout.addStretch()
+
+        layout.addLayout(range_layout)
+        layout.addSpacing(20)
+
+        # 4. 現在表示中の運用グループのみエクスポート
+        self.only_current_group_check = QCheckBox("現在表示中の運用グループのみエクスポート")
+        self.only_current_group_check.setChecked(False)
+        layout.addWidget(self.only_current_group_check)
+
+        layout.addStretch()
+
+        # 4. OK / キャンセルボタン
+        btn_layout = QHBoxLayout()
+        btn_layout.addStretch()
+        self.btn_ok = QPushButton("OK")
+        self.btn_cancel = QPushButton("キャンセル")
+        self.btn_ok.clicked.connect(self._on_export)
+        self.btn_cancel.clicked.connect(self.reject)
+        self.btn_ok.setProperty("class", "ok_button")
+        btn_layout.addWidget(self.btn_ok)
+        btn_layout.addWidget(self.btn_cancel)
+        layout.addLayout(btn_layout)
+
+    def _on_export(self):
+        page_size_id = self.paper_size_combo.currentData()
+        orientation = (
+            QPageLayout.Orientation.Portrait
+            if self.portrait_radio.isChecked()
+            else QPageLayout.Orientation.Landscape
+        )
+        margin_top = self.margin_top_spin.value()
+        margin_left = self.margin_left_spin.value()
+        margin_right = self.margin_right_spin.value()
+        margin_bottom = self.margin_bottom_spin.value()
+        start_hour = self.start_hour_spin.value()
+        end_hour = self.end_hour_spin.value()
+
+        if start_hour >= end_hour:
+            QMessageBox.warning(
+                self,
+                "エラー",
+                "出力範囲の開始時刻は終了時刻より前の時刻を指定してください。",
+            )
+            return
+
+        page_layout = QPageLayout(
+            QPageSize(page_size_id),
+            orientation,
+            QMarginsF(margin_left, margin_top, margin_right, margin_bottom),
+            QPageLayout.Unit.Millimeter,
+        )
+        paint_rect_mm = page_layout.paintRect(QPageLayout.Unit.Millimeter)
+        avail_w_mm = paint_rect_mm.width()
+        avail_h_mm = paint_rect_mm.height()
+
+        if avail_w_mm <= 0 or avail_h_mm <= 0:
+            QMessageBox.warning(
+                self,
+                "エラー",
+                "余白が大きすぎるため印刷領域がありません。用紙サイズや余白を見直してください。",
+            )
+            return
+
+        scale_x = float(getattr(self.timeline_scene, "scale_x", 2.0))
+        start_x = start_hour * 60.0 * scale_x
+        timeline_w = (end_hour - start_hour) * 60.0 * scale_x
+        total_content_w = self.LIST_WIDTH + timeline_w
+
+        # 印刷領域の横幅いっぱいのサイズとなるDPIを計算
+        dpi = max(1, int(round(total_content_w * 25.4 / avail_w_mm)))
+        paint_rect = page_layout.paintRectPixels(dpi)
+        page_w = float(paint_rect.width())
+        page_h = float(paint_rect.height())
+
+        avail_body_h = page_h - self.PAGE_TITLE_HEIGHT - self.HEADER_HEIGHT
+        rows_per_page = int(avail_body_h // self.ROW_HEIGHT)
+
+        if rows_per_page < 1:
+            QMessageBox.warning(
+                self,
+                "エラー",
+                "印刷領域が縦に短すぎて、1ページに運用リストの項目が1つも収まりません。用紙サイズや余白を見直してください。",
+            )
+            return
+
+        project = getattr(self.timeline_scene, "project", None)
+        diagram_id = getattr(self.timeline_scene, "diagram_id", None)
+        current_og_id = getattr(self.timeline_scene, "operation_group_id", None)
+        only_current_group = self.only_current_group_check.isChecked()
+
+        diagram_name = ""
+        og_dict = {}
+        og_order = []
+        if project is not None:
+            diagrams = getattr(project, "diagrams", {})
+            diag = diagrams.get(diagram_id, {}) if isinstance(diagrams, dict) else {}
+            diagram_name = diag.get("diagram_name", "")
+            og_dict = diag.get("operation_groups", {})
+            og_order = diag.get("operation_groups_order", [])
+            if not og_order and isinstance(og_dict, dict):
+                og_order = list(og_dict.keys())
+
+        if only_current_group or not og_order:
+            target_og_ids = [current_og_id] if current_og_id is not None else []
+        else:
+            target_og_ids = list(og_order)
+
+        if not target_og_ids:
+            QMessageBox.warning(
+                self,
+                "エラー",
+                "出力対象の運用グループが見つかりません。",
+            )
+            return
+
+        progress_dialog = QProgressDialog("PDFファイルを出力しています...", None, 0, 0, self)
+        progress_dialog.setWindowTitle("車両運用表をPDFにエクスポート")
+        progress_dialog.setWindowModality(Qt.WindowModality.WindowModal)
+        progress_dialog.setCancelButton(None)
+        progress_dialog.show()
+        QApplication.processEvents()
+
+        try:
+            pdf_writer = QPdfWriter(self.filepath)
+            pdf_writer.setPageLayout(page_layout)
+            pdf_writer.setResolution(dpi)
+
+            painter = QPainter(pdf_writer)
+            if not painter.isActive():
+                raise RuntimeError("PDFライターの初期化に失敗しました。")
+
+            main_win = self.parent()
+            op_group_combo = getattr(main_win, "op_group_combo", None) if main_win is not None else None
+            orig_combo_idx = op_group_combo.currentIndex() if op_group_combo is not None else -1
+            switched_group = False
+
+            try:
+                title_font = QFont()
+                title_font.setPixelSize(16)
+                title_font.setBold(True)
+
+                header_font = QFont()
+                header_font.setPixelSize(14)
+                header_font.setBold(True)
+
+                border_pen = QPen(QColor("#dddddd"), 1)
+                header_bg = QColor("#ffffff")
+
+                is_first_pdf_page = True
+
+                for og_id in target_og_ids:
+                    if og_id != current_og_id and op_group_combo is not None:
+                        idx = op_group_combo.findData(og_id)
+                        if idx >= 0:
+                            op_group_combo.setCurrentIndex(idx)
+                            switched_group = True
+                            QApplication.processEvents()
+
+                    group_name = ""
+                    if isinstance(og_dict, dict):
+                        group_name = og_dict.get(og_id, {}).get("operation_group_name", "")
+
+                    total_rows = self.op_list_widget.count() if self.op_list_widget is not None else 0
+                    total_pages = max(1, (total_rows + rows_per_page - 1) // rows_per_page)
+
+                    for page_idx in range(total_pages):
+                        if not is_first_pdf_page:
+                            pdf_writer.newPage()
+                        is_first_pdf_page = False
+
+                        page_num = page_idx + 1
+                        row_start = page_idx * rows_per_page
+                        row_end = min(total_rows, row_start + rows_per_page)
+                        page_rows = row_end - row_start
+
+                        # 1. ページ上部中央の見出し: <運転ダイヤ名> - <運用グループ名> (<ページ番号>/<総ページ数>) (総ページ数1ならページ番号なし)
+                        painter.save()
+                        painter.setFont(title_font)
+                        painter.setPen(QColor("#333333"))
+                        if total_pages > 1:
+                            title_text = f"{diagram_name} - {group_name} ({page_num}/{total_pages})"
+                        else:
+                            title_text = f"{diagram_name} - {group_name}"
+                        painter.drawText(
+                            QRectF(0, 0, page_w, self.PAGE_TITLE_HEIGHT),
+                            Qt.AlignmentFlag.AlignCenter,
+                            title_text,
+                        )
+                        painter.restore()
+
+                        # 2. 運用表示エリアの見出しバー
+                        header_y = float(self.PAGE_TITLE_HEIGHT)
+                        painter.save()
+                        painter.fillRect(QRectF(0, header_y, self.LIST_WIDTH, self.HEADER_HEIGHT), header_bg)
+                        painter.setFont(header_font)
+                        painter.setPen(QColor("#333333"))
+                        painter.drawText(
+                            QRectF(0, header_y, self.OP_NUM_WIDTH, self.HEADER_HEIGHT),
+                            Qt.AlignmentFlag.AlignCenter,
+                            "運用番号",
+                        )
+                        painter.drawText(
+                            QRectF(self.OP_NUM_WIDTH, header_y, self.OP_SE_WIDTH, self.HEADER_HEIGHT),
+                            Qt.AlignmentFlag.AlignCenter,
+                            "出入庫",
+                        )
+                        painter.setPen(border_pen)
+                        painter.drawLine(
+                            QPoint(int(self.LIST_WIDTH), int(header_y)),
+                            QPoint(int(self.LIST_WIDTH), int(header_y + self.HEADER_HEIGHT)),
+                        )
+                        painter.restore()
+
+                        if self.header_scene is not None:
+                            self.header_scene.render(
+                                painter,
+                                target=QRectF(self.LIST_WIDTH, header_y, timeline_w, self.HEADER_HEIGHT),
+                                source=QRectF(start_x, 0, timeline_w, self.HEADER_HEIGHT),
+                            )
+
+                        # 3. 運用リストと運用ガントチャート
+                        body_y = header_y + self.HEADER_HEIGHT
+                        if page_rows > 0:
+                            for idx_in_page, row_idx in enumerate(range(row_start, row_end)):
+                                item = self.op_list_widget.item(row_idx)
+                                item_widget = self.op_list_widget.itemWidget(item) if item is not None else None
+                                if item_widget is not None:
+                                    y_pos = int(body_y + idx_in_page * self.ROW_HEIGHT)
+                                    item_widget.render(painter, QPoint(0, y_pos))
+
+                            if self.timeline_scene is not None:
+                                body_h = page_rows * self.ROW_HEIGHT
+                                self.timeline_scene.render(
+                                    painter,
+                                    target=QRectF(self.LIST_WIDTH, body_y, timeline_w, body_h),
+                                    source=QRectF(start_x, row_start * self.ROW_HEIGHT, timeline_w, body_h),
+                                )
+
+                        QApplication.processEvents()
+            finally:
+                painter.end()
+                if switched_group and op_group_combo is not None and orig_combo_idx >= 0:
+                    op_group_combo.setCurrentIndex(orig_combo_idx)
+
+            progress_dialog.close()
+            QMessageBox.information(
+                self,
+                "エクスポート完了",
+                f"PDFファイルを出力しました:\n{self.filepath}",
+            )
+            self.accept()
+        except Exception as e:
+            progress_dialog.close()
+            QMessageBox.critical(
+                self,
+                "エクスポートエラー",
+                f"PDFの出力中にエラーが発生しました:\n{e}",
+            )

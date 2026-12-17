@@ -36,7 +36,7 @@ class TimelineView(QGraphicsView):
             p1 = self._rubber_band_origin
             p2 = event.pos()
             self._rubber_band_origin = None
-            
+
             # 矩形領域の作成 (viewport coordinates -> scene coordinates)
             from PySide6.QtCore import QRect
             rect = QRect(p1, p2).normalized()
@@ -86,6 +86,3 @@ class TimelineHeaderView(QGraphicsView):
 
     def update_header(self, right_margin: int = 0):
         self.scene.update_header(right_margin)
-
-
-

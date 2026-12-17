@@ -37,6 +37,7 @@ from timetable.view import TimetableView, TimetableVerticalHeader
 from timetable.delegate import TimetableDelegate
 from timetable.dialogs import AutoGenerateTrainNumberDialog
 from timeline.view import TimelineView, TimelineHeaderView
+from timeline.dialogs import ExportTimelinePdfDialog
 from diagram.view import DiagramView, DiagramHeaderView, DiagramStationView
 from diagram.dialogs import ExportDiagramPdfDialog
 
@@ -205,6 +206,7 @@ class MainWindow(QMainWindow):
         self.timetable_model = self.timetable_model_outbound
         self._timetable_scroll_pos = {"outbound": (0, 0), "inbound": (0, 0)}
         self._prev_timetable_tab = 0
+        self._timeline_scroll_pos = None
         self.timetable_view = TimetableView()
         self.timetable_view.setModel(self.timetable_model)
         self.timetable_view.selectionModel().currentChanged.connect(self._on_timetable_cell_current_changed)
@@ -773,11 +775,14 @@ class MainWindow(QMainWindow):
         save_as_action.setShortcut("Ctrl+Shift+S")
         save_as_action.triggered.connect(self._on_save_as_project)
         file_menu.addSeparator()
-        export_diagram_pdf_action = file_menu.addAction("運行ダイヤグラムをPDFにエクスポート")
-        export_diagram_pdf_action.triggered.connect(self._on_export_diagram_pdf)
         import_csv_action = file_menu.addAction("時刻表をCSVからインポート")
         import_csv_action.triggered.connect(self._on_import_csv)
-        export_csv_action = file_menu.addAction("時刻表をCSVにエクスポート")
+        export_menu = file_menu.addMenu("エクスポート")
+        export_diagram_pdf_action = export_menu.addAction("運行ダイヤグラムをPDFにエクスポート")
+        export_diagram_pdf_action.triggered.connect(self._on_export_diagram_pdf)
+        export_timeline_pdf_action = export_menu.addAction("車両運用表をPDFにエクスポート")
+        export_timeline_pdf_action.triggered.connect(self._on_export_timeline_pdf)
+        export_csv_action = export_menu.addAction("時刻表をCSVにエクスポート")
         export_csv_action.triggered.connect(self._on_export_csv)
         file_menu.addSeparator()
         properties_action = file_menu.addAction("プロジェクトのプロパティ")
@@ -1011,6 +1016,40 @@ class MainWindow(QMainWindow):
         )
         dialog.exec()
 
+    def _on_export_timeline_pdf(self):
+        """車両運用表をPDFにエクスポートする"""
+        is_timeline_visible = (
+            self.right_stack.currentWidget() == self.timetable_page
+            and self.timetable_content_stack.currentWidget() == self.operation_area_widget
+        )
+        if not is_timeline_visible:
+            QMessageBox.warning(
+                self,
+                "エラー",
+                "この機能は車両運用表を表示した状態でしか実行できません",
+            )
+            return
+
+        filepath, _ = QFileDialog.getSaveFileName(
+            self,
+            "車両運用表をPDFにエクスポート",
+            "",
+            "PDFファイル (*.pdf)",
+        )
+        if not filepath:
+            return
+        if not filepath.lower().endswith(".pdf"):
+            filepath += ".pdf"
+
+        dialog = ExportTimelinePdfDialog(
+            filepath=filepath,
+            header_scene=self.timeline_header_view.scene,
+            timeline_scene=self.timeline_view.scene,
+            op_list_widget=self.op_list_widget,
+            parent=self,
+        )
+        dialog.exec()
+
     def _on_import_csv(self):
         """時刻表をCSVからインポートする"""
         from dialogs.import_csv import import_timetable_from_csv
@@ -1207,6 +1246,11 @@ class MainWindow(QMainWindow):
                 self.timetable_view.horizontalScrollBar().value(),
                 self.timetable_view.verticalScrollBar().value(),
             )
+        elif self._prev_timetable_tab == 3 and self._prev_timetable_tab != tab_index:
+            self._timeline_scroll_pos = (
+                self.timeline_view.horizontalScrollBar().value(),
+                self.timeline_view.verticalScrollBar().value(),
+            )
         prev_tab = self._prev_timetable_tab
         self._prev_timetable_tab = tab_index
 
@@ -1232,6 +1276,10 @@ class MainWindow(QMainWindow):
             self._update_diagram_view(reset_scroll_pos=reset_scroll_pos)
         elif tab_index == 3:
             self._update_op_group_combo()
+            if prev_tab != 3 and self._timeline_scroll_pos is not None:
+                h_val, v_val = self._timeline_scroll_pos
+                self.timeline_view.horizontalScrollBar().setValue(h_val)
+                self.timeline_view.verticalScrollBar().setValue(v_val)
             self.timeline_header_view.horizontalScrollBar().setValue(
                 self.timeline_view.horizontalScrollBar().value()
             )
