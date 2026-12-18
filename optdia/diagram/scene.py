@@ -7,19 +7,37 @@ from PySide6.QtWidgets import (
 from PySide6.QtGui import QColor, QPen, QBrush, QFont, QPainterPath
 from PySide6.QtCore import Qt, QRectF
 
+DIAGRAM_COLOR_THEMES = {
+    "gray": {"major": "#aaaaaa", "minor": "#dddddd", "text": "#666666"},
+    "blue": {"major": "#77bbff", "minor": "#99ccff", "text": "#4488cc"},
+    "green": {"major": "#77cc77", "minor": "#aaeeaa", "text": "#338833"},
+    "yellow": {"major": "#ddbb33", "minor": "#ffdd55", "text": "#aa8800"},
+}
+
+
+def get_diagram_color_theme(color_name: str) -> dict:
+    return DIAGRAM_COLOR_THEMES.get(color_name, DIAGRAM_COLOR_THEMES["gray"])
+
+
 # 運行ダイヤグラム上部のシーン（時刻の値のみ）
 class DiagramHeaderScene(QGraphicsScene):
     HEADER_HEIGHT = 20
 
-    def __init__(self, parent=None, scale_x: float = 6.0):
+    def __init__(self, parent=None, scale_x: float = 6.0, grid_color: str = "gray"):
         super().__init__(parent)
         self.scale_x = scale_x
+        self.grid_color = grid_color
         self.setBackgroundBrush(QBrush(QColor("#ffffff")))
         self.update_header()
 
     def set_scale_x(self, scale_x: float):
         if self.scale_x != scale_x:
             self.scale_x = scale_x
+            self.update_header()
+
+    def set_grid_color(self, grid_color: str):
+        if self.grid_color != grid_color:
+            self.grid_color = grid_color
             self.update_header()
 
     def update_header(self):
@@ -29,13 +47,14 @@ class DiagramHeaderScene(QGraphicsScene):
 
         font_hour = QFont()
         font_hour.setPixelSize(14)
+        text_color = QColor(get_diagram_color_theme(self.grid_color)["text"])
 
         for hour in range(36): # 36時は描画不要
             hour_x = hour * 60 * self.scale_x
             text_str = str(hour)
             t_item = QGraphicsSimpleTextItem(text_str)
             t_item.setFont(font_hour)
-            t_item.setBrush(QBrush(QColor("#666666")))
+            t_item.setBrush(QBrush(text_color))
             br = t_item.boundingRect()
             tx = hour_x
             ty = (self.HEADER_HEIGHT - br.height()) / 2.0
@@ -47,9 +66,13 @@ class DiagramHeaderScene(QGraphicsScene):
 class DiagramStationScene(QGraphicsScene):
     STATION_WIDTH = 120
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, grid_color: str = "gray"):
         super().__init__(parent)
+        self.grid_color = grid_color
         self.setBackgroundBrush(QBrush(QColor("#ffffff")))
+
+    def set_grid_color(self, grid_color: str):
+        self.grid_color = grid_color
 
     def update_stations(self, project, stations_data):
         self.clear()
@@ -57,6 +80,7 @@ class DiagramStationScene(QGraphicsScene):
             self.setSceneRect(0, 0, self.STATION_WIDTH, 100)
             return
 
+        text_color = QColor(get_diagram_color_theme(self.grid_color)["text"])
         max_y = stations_data[-1]["y"]
         scene_h = max_y + 60 # メインシーンの左右スクロールバーの高さとして20pxの余裕を確保
         self.setSceneRect(0, 0, self.STATION_WIDTH, max(scene_h, 200))
@@ -104,11 +128,11 @@ class DiagramStationScene(QGraphicsScene):
                     # 駅名アイテム
                     st_name_item = QGraphicsSimpleTextItem(name + " ")
                     st_name_item.setFont(font_major if is_major else font)
-                    st_name_item.setBrush(QBrush(QColor("#666666")))
+                    st_name_item.setBrush(QBrush(text_color))
                     # 番線名アイテム (常に標準フォント)
                     trk_item = QGraphicsSimpleTextItem(track_short_name)
                     trk_item.setFont(font)
-                    trk_item.setBrush(QBrush(QColor("#666666")))
+                    trk_item.setBrush(QBrush(text_color))
 
                     br_st = st_name_item.boundingRect()
                     br_trk = trk_item.boundingRect()
@@ -127,14 +151,14 @@ class DiagramStationScene(QGraphicsScene):
                 else:
                     text_item = QGraphicsSimpleTextItem(track_short_name)
                     text_item.setFont(font) # 常に標準フォント
-                    text_item.setBrush(QBrush(QColor("#666666")))
+                    text_item.setBrush(QBrush(text_color))
             else:
                 text_item = QGraphicsSimpleTextItem(name)
                 if st_obj.get("is_major_station", False):
                     text_item.setFont(font_major)
                 else:
                     text_item.setFont(font)
-                text_item.setBrush(QBrush(QColor("#666666")))
+                text_item.setBrush(QBrush(text_color))
 
 
             br = text_item.boundingRect()
@@ -158,6 +182,9 @@ class DiagramScene(QGraphicsScene):
         self.scale_x = scale_x
         self.scale_y = scale_y
         self.show_track_allocation_chart = False
+        self.grid_color = "gray"
+        self.show_1min_grid = False
+        self.accurate_minor_station_times = False
         self.filter_direction = "both"
         self.rendered_trains = []
         self.stations_data = []
@@ -387,7 +414,10 @@ class DiagramScene(QGraphicsScene):
             filter_train_type_ids: set = None,
             filter_operation_ids: set = None,
             show_track_allocation_chart: bool = False,
-            filter_direction: str = "both"):
+            filter_direction: str = "both",
+            grid_color: str = "gray",
+            show_1min_grid: bool = False,
+            accurate_minor_station_times: bool = False):
         """
         運行ダイヤグラムを更新描画する。
         selected_target: "route" または line_id (str)
@@ -404,6 +434,9 @@ class DiagramScene(QGraphicsScene):
         self.route_id = route_id
         self.diagram_id = diagram_id
         self.filter_train_type_id = filter_train_type_id
+        self.grid_color = grid_color
+        self.show_1min_grid = show_1min_grid
+        self.accurate_minor_station_times = accurate_minor_station_times
         self.filter_train_type_ids = filter_train_type_ids
         self.filter_operation_ids = filter_operation_ids
         self.show_track_allocation_chart = show_track_allocation_chart
@@ -429,8 +462,8 @@ class DiagramScene(QGraphicsScene):
         if stations_data is None:
             # エラー文描画
             self._render_error_message(
-                "表示対象の路線に基準運転時分の設定されていない駅が含まれます。\n"
-                "ダイヤグラムを表示するには基準運転時分の設定を完了してください。"
+                "表示対象の路線に基準運転時分の設定されていない駅が含まれます。<br>"
+                'ダイヤグラムを表示するには<a href="edit_lines_stations" style="color: #3388dd;">路線情報</a>に基準運転時分の設定を完了してください。'
             )
             return None
 
@@ -463,6 +496,82 @@ class DiagramScene(QGraphicsScene):
 
         return stations_data
 
+    def _compute_straight_pass_stop_indices(self, stops, stations_data, target_segment_ids) -> set:
+        """
+        「非主要駅の時刻も正確に描画」がオフのとき、
+        前後の基準駅の直線補間時刻との誤差が90秒以内の非基準駅（通過扱いとする駅）の stop_idx 集合を返す。
+        """
+        valid_stops = []
+        for stop_idx, stop in enumerate(stops):
+            seg_id = stop.get("segment_id")
+            if target_segment_ids is not None and seg_id not in target_segment_ids:
+                continue
+            arr_sec = self._time_to_seconds(stop.get("arrival_time"))
+            dep_sec = self._time_to_seconds(stop.get("departure_time"))
+            if arr_sec is None and dep_sec is None:
+                continue
+
+            eid = stop.get("station_entry_id")
+            matched = None
+            for st in stations_data:
+                if (st.get("segment_id") == seg_id or seg_id in st.get("alt_segment_ids", set())) and (
+                    st.get("station_entry_id") == eid or eid in st.get("alt_station_entry_ids", set())
+                ):
+                    matched = st
+                    break
+            if matched is None:
+                continue
+
+            is_tc = bool(matched.get("is_track_entry", False))
+            y = (matched["station_y_top"] + matched["station_y_bottom"]) / 2.0 if is_tc else matched["y"]
+            st_id = matched.get("station_id")
+            st_obj = self.project.stations.get(st_id, {}) if (self.project and st_id) else {}
+            is_major = bool(st_obj.get("is_major_station", False))
+            dwell = (dep_sec - arr_sec) if (arr_sec is not None and dep_sec is not None) else 0
+            is_ref = is_major or (dwell >= 120) or (self.show_track_allocation_chart and is_tc)
+
+            valid_stops.append({
+                "stop_idx": stop_idx,
+                "y": y,
+                "arr_sec": arr_sec,
+                "dep_sec": dep_sec,
+                "is_ref": is_ref,
+            })
+
+        if len(valid_stops) < 3:
+            return set()
+
+        valid_stops[0]["is_ref"] = True
+        valid_stops[-1]["is_ref"] = True
+
+        ref_indices = [i for i, item in enumerate(valid_stops) if item["is_ref"]]
+        skip_indices = set()
+
+        for r_pos in range(len(ref_indices) - 1):
+            i_prev = ref_indices[r_pos]
+            i_next = ref_indices[r_pos + 1]
+            if i_next - i_prev <= 1:
+                continue
+
+            prev_item = valid_stops[i_prev]
+            next_item = valid_stops[i_next]
+            y_prev = prev_item["y"]
+            y_next = next_item["y"]
+            if y_next == y_prev:
+                continue
+
+            t_prev = prev_item["dep_sec"] if prev_item["dep_sec"] is not None else prev_item["arr_sec"]
+            t_next = next_item["arr_sec"] if next_item["arr_sec"] is not None else next_item["dep_sec"]
+
+            for i in range(i_prev + 1, i_next):
+                curr = valid_stops[i]
+                t_interp = t_prev + (t_next - t_prev) * ((curr["y"] - y_prev) / (y_next - y_prev))
+                times = [t for t in (curr["arr_sec"], curr["dep_sec"]) if t is not None]
+                if times and all(abs(t - t_interp) <= 90.0 for t in times):
+                    skip_indices.add(curr["stop_idx"])
+
+        return skip_indices
+
     def _render_error_message(self, text: str):
         active_views = self.views()
 
@@ -478,11 +587,14 @@ class DiagramScene(QGraphicsScene):
 
         self.setSceneRect(0, 0, view_width, view_height)
 
-        text_item = QGraphicsSimpleTextItem(text)
+        text_item = QGraphicsTextItem()
         font = QFont()
         font.setPixelSize(18)
         text_item.setFont(font)
-        text_item.setBrush(QBrush(QColor("#888888")))
+        text_item.setDefaultTextColor(QColor("#888888"))
+        text_item.setHtml(f'<div align="center">{text}</div>')
+        text_item.setTextInteractionFlags(Qt.TextBrowserInteraction)
+        text_item.linkActivated.connect(self._on_error_link_activated)
         self.addItem(text_item)
 
         text_rect = text_item.boundingRect()
@@ -492,6 +604,14 @@ class DiagramScene(QGraphicsScene):
         pos_x = (view_width - text_width) / 2
         pos_y = (view_height - text_height) / 2
         text_item.setPos(pos_x, pos_y)
+
+    def _on_error_link_activated(self, link: str):
+        if link == "edit_lines_stations":
+            for view in self.views():
+                win = view.window()
+                if hasattr(win, "_on_edit_lines_stations"):
+                    win._on_edit_lines_stations()
+                    break
 
     def _collect_station_positions(self):
         """
@@ -734,8 +854,9 @@ class DiagramScene(QGraphicsScene):
             return stations_data
 
     def _render_station_lines(self, stations_data, line_end_x):
-        pen_normal = QPen(QColor("#dddddd"), 1)
-        pen_major = QPen(QColor("#aaaaaa"), 2)
+        theme = get_diagram_color_theme(self.grid_color)
+        pen_normal = QPen(QColor(theme["minor"]), 1)
+        pen_major = QPen(QColor(theme["major"]), 2)
 
         # 発着番線占有表エリアの背景（路線色を30%に薄めたドット柄）を描画
         seg_to_line_id = {}
@@ -786,11 +907,21 @@ class DiagramScene(QGraphicsScene):
             line_item.setZValue(0)
 
     def _render_time_lines(self, max_y, total_scene_h, top_y_grid: float = 40.0):
-        pen_5min = QPen(QColor("#dddddd"), 1)
-        pen_5min.setStyle(Qt.DotLine)
+        theme = get_diagram_color_theme(self.grid_color)
 
-        pen_10min = QPen(QColor("#dddddd"), 1)
-        pen_hour = QPen(QColor("#aaaaaa"), 2)
+        if self.show_1min_grid:
+            pen_1min = QPen(QColor(theme["minor"]), 1)
+            pen_1min.setStyle(Qt.DotLine)
+
+            pen_5min = QPen(QColor(theme["minor"]), 1)
+        else:
+            pen_1min = None
+
+            pen_5min = QPen(QColor(theme["minor"]), 1)
+            pen_5min.setStyle(Qt.DotLine)
+
+        pen_10min = QPen(QColor(theme["minor"]), 1)
+        pen_hour = QPen(QColor(theme["major"]), 2)
 
         # 毎時5分〜55分: 上下余白を空ける (top_y=top_y_grid, bottom_y=max_y)
         bottom_y_grid = max_y
@@ -816,6 +947,14 @@ class DiagramScene(QGraphicsScene):
                     min_x = hour_x + minute_step * self.scale_x
                     m_line = self.addLine(min_x, top_y_grid, min_x, bottom_y_grid, pen_10min)
                     m_line.setZValue(0)
+
+                # 1分間隔の罫線（5の倍数以外の分、5分間隔と同色で細く点線）
+                if self.show_1min_grid:
+                    for minute_step in range(1, 60):
+                        if minute_step % 5 != 0:
+                            min_x = hour_x + minute_step * self.scale_x
+                            m_line = self.addLine(min_x, top_y_grid, min_x, bottom_y_grid, pen_1min)
+                            m_line.setZValue(0)
 
     def _render_trains(self, stations_data):
         if not self.diagram_id:
@@ -920,10 +1059,17 @@ class DiagramScene(QGraphicsScene):
                     seen_occ.add(occ_key)
                     track_chart_stations.append(st)
 
+        skip_straight_indices = (
+            set() if self.accurate_minor_station_times
+            else self._compute_straight_pass_stop_indices(stops, stations_data, target_segment_ids)
+        )
+
         skip_next_stop = False
         for stop_idx, stop in enumerate(stops):
             if skip_next_stop:
                 skip_next_stop = False
+                continue
+            if stop_idx in skip_straight_indices:
                 continue
 
             seg_id = stop.get("segment_id")
@@ -1996,7 +2142,8 @@ class DiagramScene(QGraphicsScene):
                                     "train_id": first_item["train_id"],
                                     "stop_idx": first_stop_idx,
                                 }
-                                pen_depot = self._create_train_pen(first_item["m_train"].get("train_type_id"), "thin")
+                                pen_depot = self._create_train_pen(first_item["m_train"].get("train_type_id"))
+                                pen_depot.setWidthF(2.0)
                                 pen_depot_dotted = QPen(pen_depot.color(), 1.0, Qt.DotLine)
 
                                 if is_tc_first and st_id_first:
@@ -2048,7 +2195,7 @@ class DiagramScene(QGraphicsScene):
                                                 v_path.moveTo(x_sh, y_o)
                                                 v_path.lineTo(x_sh, y_d)
                                                 v_item = QGraphicsPathItem(v_path)
-                                                v_item.setPen(QPen(pen_depot.color(), 2.0, Qt.SolidLine))
+                                                v_item.setPen(pen_depot_dotted)
                                                 v_item.setZValue(2)
                                                 self.addItem(v_item)
                                                 self.shunting_segments.append({
@@ -2190,7 +2337,8 @@ class DiagramScene(QGraphicsScene):
                                     "train_id": last_item["train_id"],
                                     "stop_idx": last_stop_idx,
                                 }
-                                pen_depot = self._create_train_pen(last_item["m_train"].get("train_type_id"), "thin")
+                                pen_depot = self._create_train_pen(last_item["m_train"].get("train_type_id"))
+                                pen_depot.setWidthF(2.0)
                                 pen_depot_dotted = QPen(pen_depot.color(), 1.0, Qt.DotLine)
 
                                 if is_tc_last and st_id_last:
@@ -2240,7 +2388,7 @@ class DiagramScene(QGraphicsScene):
                                                 v_path.moveTo(x_sh, y_o)
                                                 v_path.lineTo(x_sh, y_d)
                                                 v_item = QGraphicsPathItem(v_path)
-                                                v_item.setPen(QPen(pen_depot.color(), 2.0, Qt.SolidLine))
+                                                v_item.setPen(pen_depot_dotted)
                                                 v_item.setZValue(2)
                                                 self.addItem(v_item)
                                                 self.shunting_segments.append({

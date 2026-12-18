@@ -1638,6 +1638,7 @@ class AddShuntingOperationDialog(QDialog):
 
         # チェックボックス群をスクロール可能エリアに配置
         scroll_area = QScrollArea()
+        scroll_area.setWidgetResizable(True)
         scroll_area.setFixedHeight(100)
         scroll_widget = QWidget()
         scroll_widget.setProperty("class", "scroll_content")
@@ -2661,6 +2662,7 @@ class SetTrackAllocationDialog(QDialog):
             diag_ops = self.project.diagrams.get(self.diagram_id, {}).get("operations", {})
 
             scroll_area = QScrollArea()
+            scroll_area.setWidgetResizable(True)
             scroll_area.setFixedHeight(100)
             scroll_widget = QWidget()
             scroll_widget.setProperty("class", "scroll_content")

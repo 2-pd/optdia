@@ -55,13 +55,19 @@ class DiagramView(QGraphicsView):
             filter_train_type_ids: set = None,
             filter_operation_ids: set = None,
             show_track_allocation_chart: bool = False,
-            filter_direction: str = "both"):
+            filter_direction: str = "both",
+            grid_color: str = "gray",
+            show_1min_grid: bool = False,
+            accurate_minor_station_times: bool = False):
         return self.scene.update_diagram(project, selected_target, route_id, diagram_id,
                 filter_train_type_id=filter_train_type_id,
                 filter_train_type_ids=filter_train_type_ids,
                 filter_operation_ids=filter_operation_ids,
                 show_track_allocation_chart=show_track_allocation_chart,
-                filter_direction=filter_direction)
+                filter_direction=filter_direction,
+                grid_color=grid_color,
+                show_1min_grid=show_1min_grid,
+                accurate_minor_station_times=accurate_minor_station_times)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

@@ -1131,6 +1131,7 @@ class MainWindow(QMainWindow):
         dialog = PreferencesDialog(self, self.app_settings)
         if dialog.exec() == QDialog.Accepted:
             self._update_autobackup_timer()
+            self._update_diagram_view()
 
     def _on_about(self):
         """バージョン情報を表示する"""
@@ -1851,7 +1852,7 @@ class MainWindow(QMainWindow):
     def _init_diagram_display_settings_popup(self):
         """ダイヤグラムの「表示設定」ポップアップウィジェットを初期化する"""
         self.diagram_settings_popup = HoverPopupWindow(self.lbl_diagram_display_settings)
-        self.diagram_settings_popup.setFixedWidth(180)
+        self.diagram_settings_popup.setFixedWidth(210)
 
         frame = QFrame(self.diagram_settings_popup)
         frame.setProperty("class", "popup_frame")
@@ -1912,9 +1913,20 @@ class MainWindow(QMainWindow):
         self.cb_show_track_allocation_chart.toggled.connect(self._on_diagram_show_track_allocation_chart_toggled)
         frame_layout.addWidget(self.cb_show_track_allocation_chart)
 
+        # 「非主要駅の時刻も正確に描画」チェックボックス
+        self.cb_accurate_minor_station_times = QCheckBox("非主要駅の時刻も正確に描画")
+        self.cb_accurate_minor_station_times.setChecked(self.app_settings.load_diagram_accurate_minor_station_times())
+        self.cb_accurate_minor_station_times.toggled.connect(self._on_diagram_accurate_minor_station_times_toggled)
+        frame_layout.addWidget(self.cb_accurate_minor_station_times)
+
     def _on_diagram_show_track_allocation_chart_toggled(self, checked: bool):
         """「発着番線占有表を表示」チェックボックス切り替え時"""
         self.app_settings.save_diagram_show_track_allocation_chart(checked)
+        self._update_diagram_view()
+
+    def _on_diagram_accurate_minor_station_times_toggled(self, checked: bool):
+        """「非主要駅の時刻も正確に描画」チェックボックス切り替え時"""
+        self.app_settings.save_diagram_accurate_minor_station_times(checked)
         self._update_diagram_view()
 
     def _on_filter_target_radio_toggled(self, btn_id: int, checked: bool):
@@ -2170,13 +2182,26 @@ class MainWindow(QMainWindow):
         self.diagram_header_view.scene.set_scale_x(scale_x)
 
         filter_direction = self.diagram_direction_combo.currentData() if hasattr(self, "diagram_direction_combo") else "both"
+        grid_color = self.app_settings.load_diagram_grid_color()
+        show_1min_grid = self.app_settings.load_diagram_show_1min_grid()
+        accurate_minor_station_times = (
+            self.cb_accurate_minor_station_times.isChecked()
+            if hasattr(self, "cb_accurate_minor_station_times")
+            else self.app_settings.load_diagram_accurate_minor_station_times()
+        )
+
+        self.diagram_header_view.scene.set_grid_color(grid_color)
+        self.diagram_station_view.scene.set_grid_color(grid_color)
 
         stations_data = self.diagram_view.update_diagram(
             self.project, selected_target, route_id, diagram_id,
             filter_train_type_ids=filter_train_type_ids,
             filter_operation_ids=filter_operation_ids,
             show_track_allocation_chart=show_track_chart,
-            filter_direction=filter_direction
+            filter_direction=filter_direction,
+            grid_color=grid_color,
+            show_1min_grid=show_1min_grid,
+            accurate_minor_station_times=accurate_minor_station_times
         )
         self.diagram_header_view.update_header()
         self.diagram_station_view.update_stations(self.project, stations_data)

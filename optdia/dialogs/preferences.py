@@ -1,6 +1,6 @@
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QCheckBox, QSpinBox,
-    QPushButton, QWidget
+    QPushButton, QWidget, QGroupBox, QComboBox
 )
 from core.settings import AppSettings
 
@@ -43,6 +43,33 @@ class PreferencesDialog(QDialog):
         # チェック状態に応じてスピンボックスを有効化/無効化
         self.backup_checkbox.toggled.connect(self.interval_spinbox.setEnabled)
 
+        layout.addSpacing(10)
+
+        # 「運行ダイヤグラムの設定」グループボックス
+        diagram_group = QGroupBox("運行ダイヤグラムの設定")
+        diagram_layout = QVBoxLayout(diagram_group)
+        diagram_layout.setSpacing(10)
+
+        color_layout = QHBoxLayout()
+        color_layout.setSpacing(8)
+        lbl_grid_color = QLabel("罫線と駅名の色:")
+        color_layout.addWidget(lbl_grid_color)
+
+        self.grid_color_combo = QComboBox()
+        self.grid_color_combo.addItem("灰色系", "gray")
+        self.grid_color_combo.addItem("青系", "blue")
+        self.grid_color_combo.addItem("緑系", "green")
+        self.grid_color_combo.addItem("黄色系", "yellow")
+        self.grid_color_combo.setFixedWidth(120)
+        color_layout.addWidget(self.grid_color_combo)
+        color_layout.addStretch()
+        diagram_layout.addLayout(color_layout)
+
+        self.show_1min_grid_checkbox = QCheckBox("罫線を1分間隔で描画")
+        diagram_layout.addWidget(self.show_1min_grid_checkbox)
+
+        layout.addWidget(diagram_group)
+
         layout.addStretch()
 
         # 「OK」「キャンセル」ボタン
@@ -75,6 +102,12 @@ class PreferencesDialog(QDialog):
             self.interval_spinbox.setValue(5)
             self.interval_spinbox.setEnabled(False)
 
+        grid_color = self.app_settings.load_diagram_grid_color()
+        idx = self.grid_color_combo.findData(grid_color)
+        self.grid_color_combo.setCurrentIndex(idx if idx >= 0 else 0)
+
+        self.show_1min_grid_checkbox.setChecked(self.app_settings.load_diagram_show_1min_grid())
+
     def _on_ok_clicked(self):
         """OKボタン押下時に設定をAppSettings経由でQSettingsに保存して閉じる"""
         if self.backup_checkbox.isChecked():
@@ -82,4 +115,6 @@ class PreferencesDialog(QDialog):
             self.app_settings.save_autobackup_interval(interval)
         else:
             self.app_settings.save_autobackup_interval(None)
+        self.app_settings.save_diagram_grid_color(self.grid_color_combo.currentData())
+        self.app_settings.save_diagram_show_1min_grid(self.show_1min_grid_checkbox.isChecked())
         self.accept()

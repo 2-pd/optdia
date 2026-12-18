@@ -160,3 +160,34 @@ class AppSettings:
             if isinstance(item, (list, tuple)) and len(item) == 2:
                 result.append([str(item[0]), str(item[1])])
         return result
+
+    def save_diagram_grid_color(self, color_name: str):
+        """ダイヤグラムの罫線と駅名の色設定を保存する"""
+        self.settings.setValue("diagram/grid_color", color_name)
+
+    def load_diagram_grid_color(self) -> str:
+        """ダイヤグラムの罫線と駅名の色設定を読み込む（デフォルト: 'gray'）"""
+        val = self.settings.value("diagram/grid_color", "gray")
+        return str(val) if val else "gray"
+
+    def save_diagram_show_1min_grid(self, enabled: bool):
+        """ダイヤグラムの罫線を1分間隔で描画する設定を保存する"""
+        self.settings.setValue("diagram/show_1min_grid", enabled)
+
+    def load_diagram_show_1min_grid(self) -> bool:
+        """ダイヤグラムの罫線を1分間隔で描画する設定を読み込む（デフォルト: False）"""
+        val = self.settings.value("diagram/show_1min_grid", False)
+        if isinstance(val, str):
+            return val.lower() in ("true", "1")
+        return bool(val)
+
+    def save_diagram_accurate_minor_station_times(self, enabled: bool):
+        """非主要駅の時刻も正確に描画する設定を保存する"""
+        self.settings.setValue("diagram/accurate_minor_station_times", enabled)
+
+    def load_diagram_accurate_minor_station_times(self) -> bool:
+        """非主要駅の時刻も正確に描画する設定を読み込む（デフォルト: False）"""
+        val = self.settings.value("diagram/accurate_minor_station_times", False)
+        if isinstance(val, str):
+            return val.lower() in ("true", "1")
+        return bool(val)
