@@ -1,7 +1,7 @@
 /*
 このファイルはoptdia_project.tsから生成されたものです。
 
-仕様バージョン 2026.11.001
+仕様バージョン 2027.01.001
 */
 
 {
@@ -25,6 +25,64 @@
   ],
   "additionalProperties": false,
   "$defs": {
+    "optdia_language_codes": {
+      "type": "string",
+      "enum": [
+        "ja",
+        "en",
+        "zh-Hant",
+        "zh-Hans",
+        "ko"
+      ],
+      "description": "プロジェクトの主たる言語として指定可能な言語コード(BCP 47準拠): 日本語、英語、中国語(繁体字)、中国語(簡体字)、韓国語"
+    },
+    "optdia_localized_text": {
+      "type": "object",
+      "description": "キーに言語コード、値にその言語で記述された文字列を格納する連想配列型",
+      "properties": {
+        "ja": {
+          "type": "string"
+        },
+        "en": {
+          "type": "string"
+        },
+        "zh-Hant": {
+          "type": "string"
+        },
+        "zh-Hans": {
+          "type": "string"
+        },
+        "ko": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "optdia_localized_name": {
+      "type": "object",
+      "description": "キーに言語コード(ふりがな用のja-Hiraも登録可能)、値にその言語で記述された名称を格納する連想配列型",
+      "properties": {
+        "ja": {
+          "type": "string"
+        },
+        "ja-Hira": {
+          "type": "string"
+        },
+        "en": {
+          "type": "string"
+        },
+        "zh-Hant": {
+          "type": "string"
+        },
+        "zh-Hans": {
+          "type": "string"
+        },
+        "ko": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
     "optdia_project_metadata": {
       "type": "object",
       "description": "プロジェクトファイルのメタデータを格納するオブジェクト",
@@ -36,8 +94,12 @@
           ],
           "description": "路線系統ID(未入力の場合はnull)"
         },
+        "language": {
+          "$ref": "#/$defs/optdia_language_codes",
+          "description": "プロジェクトファイルで使用する主たる言語"
+        },
         "railroad_name": {
-          "type": "string",
+          "$ref": "#/$defs/optdia_localized_name",
           "description": "路線系統名"
         },
         "timetable_revision_date": {
@@ -49,17 +111,31 @@
           "description": "ダイヤ改正日(YYYY-MM-DD形式、未入力の場合はnull)"
         },
         "description": {
-          "type": "string",
+          "$ref": "#/$defs/optdia_localized_text",
           "description": "路線系統についての説明文"
         },
         "license_text": {
-          "type": "string",
+          "$ref": "#/$defs/optdia_localized_text",
           "description": "プロジェクトファイルのライセンス文"
         },
         "timezone": {
           "type": "string",
           "default": "Asia/Tokyo",
           "description": "プロジェクトファイルで使用される時刻のタイムゾーンのIANA time zone identifier (デフォルト値は Asia/Tokyo)"
+        },
+        "time_resolution_seconds": {
+          "type": "integer",
+          "enum": [
+            1,
+            2,
+            5,
+            10,
+            15,
+            20,
+            30,
+            60
+          ],
+          "description": "時刻の分解能(秒単位)"
         },
         "publishers": {
           "type": "array",
@@ -75,11 +151,13 @@
       },
       "required": [
         "railroad_id",
+        "language",
         "railroad_name",
         "timetable_revision_date",
         "description",
         "license_text",
         "timezone",
+        "time_resolution_seconds",
         "publishers",
         "project_schema_version"
       ],
@@ -90,7 +168,7 @@
       "description": "プロジェクトファイルの作成者情報を格納するオブジェクト",
       "properties": {
         "publisher_name": {
-          "type": "string",
+          "$ref": "#/$defs/optdia_localized_name",
           "description": "プロジェクトファイルの作成者名"
         },
         "publisher_url": {
@@ -100,11 +178,16 @@
           ],
           "format": "uri",
           "description": "プロジェクトファイルの作成者情報を閲覧できるURL"
+        },
+        "publisher_description": {
+          "$ref": "#/$defs/optdia_localized_text",
+          "description": "作成者についての説明文"
         }
       },
       "required": [
         "publisher_name",
-        "publisher_url"
+        "publisher_url",
+        "publisher_description"
       ],
       "additionalProperties": false
     },
@@ -184,11 +267,11 @@
           "description": "事業者ID"
         },
         "agency_name": {
-          "type": "string",
+          "$ref": "#/$defs/optdia_localized_name",
           "description": "事業者名"
         },
         "agency_short_name": {
-          "type": "string",
+          "$ref": "#/$defs/optdia_localized_text",
           "description": "事業者名の省略表記"
         },
         "agency_url": {
@@ -216,7 +299,7 @@
           "description": "路線ID"
         },
         "line_name": {
-          "type": "string",
+          "$ref": "#/$defs/optdia_localized_name",
           "description": "路線名"
         },
         "line_type": {
@@ -296,19 +379,19 @@
       "description": "駅情報を格納するオブジェクト",
       "properties": {
         "station_name": {
-          "type": "string",
+          "$ref": "#/$defs/optdia_localized_name",
           "description": "駅名"
         },
-        "station_name_kana": {
-          "type": "string",
-          "description": "駅名のひらがな表記"
-        },
-        "station_initial": {
-          "type": [
-            "string",
-            "null"
+        "station_short_name": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/optdia_localized_text"
+            },
+            {
+              "type": "null"
+            }
           ],
-          "description": "駅名の1文字表記(使用しない場合はnull)"
+          "description": "駅名の省略表記(漢字・仮名の場合は可能な限り1文字とすることを推奨、使用しない場合はnull)"
         },
         "is_major_station": {
           "type": "boolean",
@@ -361,8 +444,7 @@
       },
       "required": [
         "station_name",
-        "station_name_kana",
-        "station_initial",
+        "station_short_name",
         "is_major_station",
         "is_signal_station",
         "show_arrival_time",
@@ -384,11 +466,11 @@
           "description": "発着番線ID(異なる駅との重複は制限されない)"
         },
         "track_name": {
-          "type": "string",
+          "$ref": "#/$defs/optdia_localized_name",
           "description": "発着番線名(アルファベット等も使用可能)"
         },
         "track_short_name": {
-          "type": "string",
+          "$ref": "#/$defs/optdia_localized_text",
           "description": "発着番線名の省略表記"
         },
         "available_for_passengers": {
@@ -472,7 +554,7 @@
           "description": "運行系統ID"
         },
         "route_name": {
-          "type": "string",
+          "$ref": "#/$defs/optdia_localized_name",
           "description": "運行系統名"
         },
         "line_segments": {
@@ -582,33 +664,49 @@
           "description": "列車種別ID(ランダムな英数字12文字)"
         },
         "train_type_name": {
-          "type": "string",
+          "$ref": "#/$defs/optdia_localized_name",
           "description": "列車種別名"
         },
         "train_type_short_name": {
-          "type": "string",
+          "$ref": "#/$defs/optdia_localized_text",
           "description": "列車種別の短縮名"
         },
         "train_name": {
-          "type": [
-            "string",
-            "null"
+          "oneOf": [
+            {
+              "$ref": "#/$defs/optdia_localized_name"
+            },
+            {
+              "type": "null"
+            }
           ],
-          "description": "列車愛称"
+          "description": "列車愛称(ない場合はnull)"
         },
         "is_in_service": {
           "type": "boolean",
           "description": "営業列車の種別か否か"
         },
-        "main_color": {
+        "primary_color": {
           "type": "string",
           "default": "#333333",
-          "description": "列車種別の基本色(デフォルト値は #333333)"
+          "description": "列車種別の主色(デフォルト値は #333333)"
         },
-        "background_color": {
+        "secondary_color": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "列車種別の副色(主色と十分な明度差のある色を推奨、設定しない場合はnull)"
+        },
+        "timetable_text_color": {
+          "type": "string",
+          "default": "#333333",
+          "description": "時刻表での時刻文字色(デフォルト値は #333333)"
+        },
+        "timetable_background_color": {
           "type": "string",
           "default": "#ffffff",
-          "description": "時刻表での列車種別の背景色(デフォルト値は #ffffff)"
+          "description": "時刻表での背景色(デフォルト値は #ffffff)"
         },
         "line_weight": {
           "type": "string",
@@ -642,8 +740,10 @@
         "train_type_short_name",
         "train_name",
         "is_in_service",
-        "main_color",
-        "background_color",
+        "primary_color",
+        "secondary_color",
+        "timetable_text_color",
+        "timetable_background_color",
         "line_weight",
         "line_style",
         "train_type_code"
@@ -659,12 +759,12 @@
           "description": "運転ダイヤID"
         },
         "diagram_name": {
-          "type": "string",
+          "$ref": "#/$defs/optdia_localized_name",
           "description": "運転ダイヤ名"
         },
-        "diagram_initial": {
-          "type": "string",
-          "description": "運転ダイヤ名の1文字表記"
+        "diagram_short_name": {
+          "$ref": "#/$defs/optdia_localized_text",
+          "description": "運転ダイヤ名の短縮表記(可能な限り1文字とすることを推奨)"
         },
         "background_color": {
           "type": "string",
@@ -686,7 +786,7 @@
       "required": [
         "diagram_id",
         "diagram_name",
-        "diagram_initial",
+        "diagram_short_name",
         "background_color",
         "operations",
         "operation_groups"
@@ -716,7 +816,7 @@
           "description": "列車の号数"
         },
         "note": {
-          "type": "string",
+          "$ref": "#/$defs/optdia_localized_text",
           "description": "備考"
         },
         "stops": {
@@ -759,9 +859,13 @@
           "description": "両数(nullの場合は担当運用の所定両数の合計値が指定されたものとみなす)"
         },
         "destination": {
-          "type": [
-            "string",
-            "null"
+          "oneOf": [
+            {
+              "$ref": "#/$defs/optdia_localized_name"
+            },
+            {
+              "type": "null"
+            }
           ],
           "description": "行き先表示(nullの場合は終着駅の駅名が指定されたものとみなす)"
         },
@@ -892,19 +996,23 @@
           "type": "integer",
           "description": "運用に充当可能な最大の編成両数"
         },
-        "main_color": {
+        "background_color": {
           "type": "string",
           "default": "#ffffff",
-          "description": "運用の表示色(デフォルト値は #ffffff)"
+          "description": "運用表での背景色(デフォルト値は #ffffff)"
         },
         "start_location": {
-          "type": "string",
+          "$ref": "#/$defs/optdia_localized_text",
           "description": "運用の出庫場所名"
         },
         "start_track": {
-          "type": [
-            "string",
-            "null"
+          "oneOf": [
+            {
+              "$ref": "#/$defs/optdia_localized_text"
+            },
+            {
+              "type": "null"
+            }
           ],
           "description": "運用の出庫場所の発着番線等(発着番線等が規定されていない場合はnull)"
         },
@@ -917,13 +1025,17 @@
           "description": "運用の出庫時間(hh:mm:ss形式、出庫しない場合や未設定の場合はnull)"
         },
         "end_location": {
-          "type": "string",
+          "$ref": "#/$defs/optdia_localized_text",
           "description": "運用の入庫場所名"
         },
         "end_track": {
-          "type": [
-            "string",
-            "null"
+          "oneOf": [
+            {
+              "$ref": "#/$defs/optdia_localized_text"
+            },
+            {
+              "type": "null"
+            }
           ],
           "description": "運用の入庫場所の発着番線等(発着番線等が規定されていない場合はnull)"
         },
@@ -936,7 +1048,7 @@
           "description": "運用の入庫時間(hh:mm:ss形式、入庫しない場合や未設定の場合はnull)"
         },
         "note": {
-          "type": "string",
+          "$ref": "#/$defs/optdia_localized_text",
           "description": "備考"
         },
         "temporary_stabling_events": {
@@ -959,7 +1071,7 @@
         "car_count",
         "min_car_count",
         "max_car_count",
-        "main_color",
+        "background_color",
         "start_location",
         "start_track",
         "start_time",
@@ -977,7 +1089,7 @@
       "description": "一時入庫の情報",
       "properties": {
         "stabled_location": {
-          "type": "string",
+          "$ref": "#/$defs/optdia_localized_text",
           "description": "入庫場所名"
         },
         "start_time": {
@@ -995,7 +1107,7 @@
           "description": "編成が変更される可能性があるか否か"
         },
         "note": {
-          "type": "string",
+          "$ref": "#/$defs/optdia_localized_text",
           "description": "備考"
         }
       },
@@ -1022,21 +1134,15 @@
           "description": "入庫時刻(hh:mm:ss形式)"
         },
         "origin_track": {
-          "type": [
-            "string",
-            "null"
-          ],
+          "type": "string",
           "description": "移動元番線の発着番線ID"
         },
         "destination_track": {
-          "type": [
-            "string",
-            "null"
-          ],
+          "type": "string",
           "description": "移動先番線の発着番線ID"
         },
         "note": {
-          "type": "string",
+          "$ref": "#/$defs/optdia_localized_text",
           "description": "備考"
         }
       },
@@ -1077,13 +1183,13 @@
           "description": "運用グループID(ランダムな英数字12文字)"
         },
         "operation_group_name": {
-          "type": "string",
+          "$ref": "#/$defs/optdia_localized_name",
           "description": "運用グループ名"
         },
-        "main_color": {
+        "background_color": {
           "type": "string",
           "default": "#ffffff",
-          "description": "運用グループの表示色(デフォルト値は #ffffff)"
+          "description": "運用グループの背景色(デフォルト値は #ffffff)"
         },
         "operation_group_code": {
           "type": ["string", "null"],
@@ -1100,7 +1206,7 @@
       "required": [
         "operation_group_id",
         "operation_group_name",
-        "main_color",
+        "background_color",
         "operation_group_code",
         "operations"
       ],

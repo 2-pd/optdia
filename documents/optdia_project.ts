@@ -6,7 +6,7 @@
  */
 
 
-// 仕様バージョン 2026.11.001
+// 仕様バージョン 2027.01.001
 
 // OptDiaでは、鉄道ダイヤグラムデータを以下のオブジェクト「optdia_project」に適合するJSON文字列として、拡張子「.optdia」のファイルに保存する。
 // 「optdia_project」オブジェクトに適合するJSON文字列をgzip圧縮して保存したファイルも利用可能であり、その場合の拡張子は「.optd」となる。
@@ -19,14 +19,32 @@ export interface optdia_project {
 }
 
 
+// プロジェクトの主たる言語として指定可能な言語コード(BCP 47準拠)
+type optdia_language_codes = "ja" | "en" | "zh-Hant" | "zh-Hans" | "ko";
+// 日本語、英語、中国語(繁体字)、中国語(簡体字)、韓国語
+
+// キーに言語コード、値にその言語で記述された文字列を格納する連想配列型
+type optdia_localized_text = Partial<Record<optdia_language_codes, string>>;
+
+
+// optdia_localized_nameのキーに使用可能な言語コード
+type optdia_localized_name_keys = optdia_language_codes | "ja-Hira";
+// optdia_language_codes ∪ 日本語平仮名(ふりがな用)
+
+// キーに言語コード(ふりがなも登録可能)、値にその言語で記述された名称を格納する連想配列型
+type optdia_localized_name = Partial<Record<optdia_localized_name_keys, string>>;
+
+
 // プロジェクトファイルのメタデータを格納するオブジェクト
 interface optdia_project_metadata {
     railroad_id: string | null; // 路線系統ID(未入力の場合はnull)
-    railroad_name: string; // 路線系統名
+    language: optdia_language_codes; // プロジェクトファイルで使用する主たる言語
+    railroad_name: optdia_localized_name; // 路線系統名
     timetable_revision_date: string | null; // ダイヤ改正日(YYYY-MM-DD形式、未入力の場合はnull)
-    description: string; // 路線系統についての説明文
-    license_text: string; // プロジェクトファイルのライセンス文
+    description: optdia_localized_text; // 路線系統についての説明文
+    license_text: optdia_localized_text; // プロジェクトファイルのライセンス文
     timezone: string; //プロジェクトファイルで使用される時刻のタイムゾーンのIANA time zone identifier (デフォルト値は Asia/Tokyo)
+    time_resolution_seconds: 1 | 2 | 5 | 10 | 15 | 20 | 30 | 60; // 時刻の分解能(秒単位)
     publishers: optdia_publisher[]; // プロジェクトファイルの作成者情報を表示順に配列で
     project_schema_version: string; // プロジェクトファイルの仕様バージョン
 }
@@ -34,8 +52,9 @@ interface optdia_project_metadata {
 
 // プロジェクトファイルの作成者情報を格納するオブジェクト
 interface optdia_publisher {
-    publisher_name: string; // プロジェクトファイルの作成者名
+    publisher_name: optdia_localized_name; // プロジェクトファイルの作成者名
     publisher_url: string | null; // プロジェクトファイルの作成者情報を閲覧できるURL
+    publisher_description: optdia_localized_text; // 作成者についての説明文
 }
 
 
@@ -55,8 +74,8 @@ interface optdia_project_entities {
 // 鉄道事業者の情報を格納するオブジェクト
 interface optdia_agency {
     agency_id: string; // 事業者ID
-    agency_name: string; // 事業者名
-    agency_short_name: string; // 事業者名の省略表記
+    agency_name: optdia_localized_name; // 事業者名
+    agency_short_name: optdia_localized_text; // 事業者名の省略表記
     agency_url: string | null; // 事業者公式サイトのURL
 }
 
@@ -64,7 +83,7 @@ interface optdia_agency {
 // 路線情報を格納するオブジェクト
 interface optdia_line {
     line_id: string; // 路線ID
-    line_name: string; // 路線名
+    line_name: optdia_localized_name; // 路線名
     line_type: "rail" | "metro" | "high_speed_rail" | "tram" | "agt" | "monorail" | "funicular" | "bus"; // 路線の分類(普通鉄道、地下鉄、高速鉄道、路面電車・ライトレール、新交通システム、モノレール、ケーブルカー、バス・DMV)
     line_color: string; // 路線の色(デフォルト値は #333333)
     line_symbol: string | null; // 路線記号等(1〜2文字の英数字または1文字のマルチバイト文字)
@@ -83,9 +102,8 @@ interface optdia_station_dict {
 
 // 駅情報を格納するオブジェクト
 interface optdia_station {
-    station_name: string; // 駅名
-    station_name_kana: string; // 駅名のひらがな表記
-    station_initial: string | null; // 駅名の1文字表記(使用しない場合はnull)
+    station_name: optdia_localized_name; // 駅名
+    station_short_name: optdia_localized_text | null; // 駅名の省略表記(漢字・仮名の場合は可能な限り1文字とすることを推奨、使用しない場合はnull)
     is_major_station: boolean; // 主要駅か否か
     is_signal_station: boolean; // 信号場か否か
     show_arrival_time: boolean; // 時刻表で着時刻を表示するか否か
@@ -101,8 +119,8 @@ interface optdia_station {
 // 発着番線情報を格納するオブジェクト
 interface optdia_station_track {
     track_id: string; // 発着番線ID(異なる駅との重複は制限されない)
-    track_name: string; // 発着番線名(アルファベット等も使用可能)
-    track_short_name: string; // 発着番線名の省略表記
+    track_name: optdia_localized_name; // 発着番線名(アルファベット等も使用可能)
+    track_short_name: optdia_localized_text; // 発着番線名の省略表記
     available_for_passengers: boolean; // 旅客の乗降が可能か否か
 }
 
@@ -122,7 +140,7 @@ interface optdia_line_station_entry {
 // 運行系統情報を格納するオブジェクト
 interface optdia_route {
     route_id: string; // 運行系統ID
-    route_name: string; // 運行系統名
+    route_name: optdia_localized_name; // 運行系統名
     line_segments: optdia_line_segment[]; // 路線の部分区間(下記)を下り列車の経由順に配列で
     inbound_trains: optdia_train_dict; // 上り列車情報(下記)を連想配列で
     outbound_trains: optdia_train_dict; // 下り列車情報(基本構造は上り列車と同じ)を連想配列で
@@ -161,12 +179,14 @@ interface optdia_route_diagram_trains {
 // 列車種別情報を格納するオブジェクト
 interface optdia_train_type {
     train_type_id: string; // 列車種別ID(ランダムな英数字12文字)
-    train_type_name: string; // 列車種別名
-    train_type_short_name: string; // 列車種別の短縮名
-    train_name: string | null;// 列車愛称
+    train_type_name: optdia_localized_name; // 列車種別名
+    train_type_short_name: optdia_localized_text; // 列車種別の短縮名
+    train_name: optdia_localized_name | null;// 列車愛称(ない場合はnull)
     is_in_service: boolean; // 営業列車の種別か否か
-    main_color: string; // 列車種別の基本色(デフォルト値は #333333)
-    background_color: string; // 時刻表での列車種別の背景色(デフォルト値は #ffffff)
+    primary_color: string; // 列車種別の主色(デフォルト値は #333333)
+    secondary_color: string | null; // 列車種別の副色(主色と十分な明度差のある色を推奨、設定しない場合はnull)
+    timetable_text_color: string; // 時刻表での時刻文字色(デフォルト値は #333333)
+    timetable_background_color: string; // 時刻表での背景色(デフォルト値は #ffffff)
     line_weight: "thin" | "normal" | "bold"; // ダイヤグラムでの線の太さ(細、標準、太)
     line_style: "solid" | "dashed" | "dotted"; // ダイヤグラムでの線スタイル(実線、破線、点線)
     train_type_code: string | null; // 列車番号の自動生成に使用する列車種別コード
@@ -176,8 +196,8 @@ interface optdia_train_type {
 // 運転ダイヤ情報を格納するオブジェクト
 interface optdia_diagram {
     diagram_id: string; // 運転ダイヤID
-    diagram_name: string; // 運転ダイヤ名
-    diagram_initial: string; // 運転ダイヤ名の1文字表記
+    diagram_name: optdia_localized_name; // 運転ダイヤ名
+    diagram_short_name: optdia_localized_text; // 運転ダイヤ名の短縮表記(可能な限り1文字とすることを推奨)
     background_color: string; // 駅時刻表等での運転ダイヤの背景色(デフォルト値は #cccccc)
     operations: optdia_operation_dict; // 各車両運用の情報(下記)を連想配列で
     operation_groups: optdia_operation_group[]; // 各車両運用グループの情報(下記)を表示順に配列で
@@ -189,7 +209,7 @@ interface optdia_train {
     train_number: string; // 列車番号(アルファベット等も使用可能)
     train_type_id: string | null; // 列車種別ID
     named_train_number: number | null; // 列車の号数
-    note: string; // 備考
+    note: optdia_localized_text; // 備考
     stops: optdia_train_stop[]; // 経由駅情報(下記)を経由順に配列で
 }
 
@@ -199,7 +219,7 @@ interface optdia_diagram_train {
     train_id: string; // 列車ID
     operations: optdia_train_operation[]; // 列車の担当運用情報(下記)を前位側(方反でない場合を基準とする)から順に配列で
     car_count: null | number; // 両数(nullの場合は担当運用の所定両数の合計値が指定されたものとみなす)
-    destination: null | string; // 行き先表示(nullの場合は終着駅の駅名が指定されたものとみなす)
+    destination: null | optdia_localized_name; // 行き先表示(nullの場合は終着駅の駅名が指定されたものとみなす)
     subsequent_trains: optdia_subsequent_train_identifier[]; // 連続する列車の識別情報(下記)
 }
 
@@ -235,14 +255,14 @@ interface optdia_operation {
     car_count: number; // 運用の所定両数
     min_car_count: number; // 運用に充当可能な最低の編成両数
     max_car_count: number; // 運用に充当可能な最大の編成両数
-    main_color: string; // 運用の表示色(デフォルト値は #ffffff)
-    start_location: string; // 運用の出庫場所名
-    start_track: string | null; // 運用の出庫場所の発着番線等(発着番線等が規定されていない場合はnull)
+    background_color: string; // 運用表での背景色(デフォルト値は #ffffff)
+    start_location: optdia_localized_text; // 運用の出庫場所名
+    start_track: optdia_localized_text | null; // 運用の出庫場所の発着番線等(発着番線等が規定されていない場合はnull)
     start_time: string | null; // 運用の出庫時間(hh:mm:ss形式、出庫しない場合や未設定の場合はnull)
-    end_location: string; // 運用の入庫場所名
-    end_track: string | null; // 運用の入庫場所の発着番線等(発着番線等が規定されていない場合はnull)
+    end_location: optdia_localized_text; // 運用の入庫場所名
+    end_track: optdia_localized_text | null; // 運用の入庫場所の発着番線等(発着番線等が規定されていない場合はnull)
     end_time: string | null; // 運用の入庫時間(hh:mm:ss形式、入庫しない場合や未設定の場合はnull)
-    note: string; // 備考
+    note: optdia_localized_text; // 備考
     temporary_stabling_events: optdia_temporary_stabling_event[]; // 一時入庫の情報(下記)を時系列順に配列で
     shunting_operations: optdia_shunting_operation[]; // 駅構内入換の情報(下記)を時系列順に配列で
 }
@@ -250,11 +270,11 @@ interface optdia_operation {
 
 // 一時入庫の情報
 interface optdia_temporary_stabling_event {
-    stabled_location: string; // 入庫場所名
+    stabled_location: optdia_localized_text; // 入庫場所名
     start_time: string; // 入庫時刻(hh:mm:ss形式)
     end_time: string; // 出庫時刻(hh:mm:ss形式)
     formations_can_changed: boolean; // 編成が変更される可能性があるか否か
-    note: string; // 備考
+    note: optdia_localized_text; // 備考
 }
 
 
@@ -262,9 +282,9 @@ interface optdia_temporary_stabling_event {
 interface optdia_shunting_operation {
     station_id: string; // 駅ID
     shunting_time: string; // 入換時刻(hh:mm:ss形式)
-    origin_track: string | null; // 移動元番線の発着番線ID
-    destination_track: string | null; // 移動先番線の発着番線ID
-    note: string; // 備考
+    origin_track: string; // 移動元番線の発着番線ID
+    destination_track: string; // 移動先番線の発着番線ID
+    note: optdia_localized_text; // 備考
 }
 
 
@@ -278,8 +298,8 @@ interface optdia_train_operation {
 // 車両運用グループの情報を格納するオブジェクト
 interface optdia_operation_group {
     operation_group_id: string; // 運用グループID(ランダムな英数字12文字)
-    operation_group_name: string; // 運用グループ名
-    main_color: string; // 運用グループの表示色(デフォルト値は #ffffff)
+    operation_group_name: optdia_localized_name; // 運用グループ名
+    background_color: string; // 運用グループの背景色(デフォルト値は #ffffff)
     operation_group_code: string | null; // 列車番号の自動生成に使用する運用グループコード
     operations: string[]; // グループに属する車両運用のIDを表示順に配列で
 }
