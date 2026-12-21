@@ -7,7 +7,42 @@ import gzip
 from PySide6.QtWidgets import QMessageBox
 
 # プロジェクトファイルの仕様バージョン (optdia_project.ts の定義に準拠)
-PROJECT_SCHEMA_VERSION = "2026.11.001"
+PROJECT_SCHEMA_VERSION = "2027.01.001"
+DEFAULT_PROJECT_LANGUAGE = "ja"
+
+
+def _id_to_en_name(entity_id: str) -> str:
+    """IDから英語表記の名称を生成する（先頭小文字を大文字化、アンダーバーを半角スペースに置換）"""
+    if not entity_id:
+        return ""
+    name = entity_id.replace("_", " ")
+    if name and "a" <= name[0] <= "z":
+        name = name[0].upper() + name[1:]
+    return name
+
+
+def _to_localized_dict(
+    value,
+    lang: str = DEFAULT_PROJECT_LANGUAGE,
+    en_name: str = None,
+    allow_none: bool = False,
+    is_name: bool = False,
+    ja_hira: str = None,
+):
+    """文字列またはNoneを多言語辞書形式に変換する"""
+    if value is None:
+        if allow_none:
+            return None
+        result = {}
+    elif isinstance(value, dict):
+        result = dict(value)
+    else:
+        result = {lang: str(value)}
+    if en_name is not None and "en" not in result:
+        result["en"] = en_name
+    if is_name and "ja-Hira" not in result:
+        result["ja-Hira"] = "" if ja_hira is None else str(ja_hira)
+    return result
 
 
 class SchemaVersionError(Exception):
@@ -202,6 +237,173 @@ def migrate_to_2026_11_001(data: dict) -> dict:
     return data
 
 
+def migrate_to_2027_01_001(data: dict) -> dict:
+    """
+    2026.11.001 の仕様で作成されたプロジェクトデータ辞書を 2027.01.001 の仕様へ移行する。
+    - metadata に language (デフォルト: "ja") と time_resolution_seconds (既存移行時: 1) を追加
+    - 各名称・説明文・備考等の文字列フィールドを多言語辞書形式 (optdia_localized_name / optdia_localized_text) に変換
+    - ID を持つエンティティの名称・短縮名には、ID から生成した英語名称 ("en") を追加
+    - optdia_localized_name 型の全ての辞書に "ja-Hira" キーを追加 (station_name 以外は空文字列)
+    - 各種キー名変更 (station_name_kana 統合, station_initial -> station_short_name,
+      diagram_initial -> diagram_short_name, train_type/operation/operation_group の色キー変更,
+      formations_can_changed -> formations_can_be_changed)
+    - metadata.project_schema_version を 2027.01.001 に更新
+    """
+    metadata = data.setdefault("metadata", {})
+    lang = metadata.setdefault("language", DEFAULT_PROJECT_LANGUAGE)
+    metadata.setdefault("time_resolution_seconds", 1)
+
+    railroad_id = metadata.get("railroad_id")
+    railroad_en = _id_to_en_name(railroad_id) if railroad_id else None
+    metadata["railroad_name"] = _to_localized_dict(
+        metadata.get("railroad_name", ""), lang=lang, en_name=railroad_en, is_name=True
+    )
+    metadata["description"] = _to_localized_dict(metadata.get("description", ""), lang=lang)
+    metadata["license_text"] = _to_localized_dict(metadata.get("license_text", ""), lang=lang)
+
+    for pub in metadata.get("publishers", []):
+        if isinstance(pub, dict):
+            pub["publisher_name"] = _to_localized_dict(
+                pub.get("publisher_name", ""), lang=lang, is_name=True
+            )
+            pub["publisher_description"] = _to_localized_dict(pub.get("publisher_description", ""), lang=lang)
+
+    entities = data.setdefault("entities", {})
+
+    for agency in entities.get("agencies", []):
+        en_name = _id_to_en_name(agency.get("agency_id", "")) or None
+        agency["agency_name"] = _to_localized_dict(
+            agency.get("agency_name", ""), lang=lang, en_name=en_name, is_name=True
+        )
+        agency["agency_short_name"] = _to_localized_dict(
+            agency.get("agency_short_name", ""), lang=lang, en_name=en_name
+        )
+
+    for line in entities.get("lines", []):
+        en_name = _id_to_en_name(line.get("line_id", "")) or None
+        line["line_name"] = _to_localized_dict(
+            line.get("line_name", ""), lang=lang, en_name=en_name, is_name=True
+        )
+
+    for station_id, station in entities.get("stations", {}).items():
+        en_name = _id_to_en_name(station_id) or None
+        kana = station.pop("station_name_kana", "")
+        station["station_name"] = _to_localized_dict(
+            station.get("station_name", ""), lang=lang, en_name=en_name, is_name=True, ja_hira=kana
+        )
+        if "station_initial" in station and "station_short_name" not in station:
+            station_short_raw = station.pop("station_initial")
+        else:
+            station.pop("station_initial", None)
+            station_short_raw = station.get("station_short_name")
+        station["station_short_name"] = _to_localized_dict(
+            station_short_raw, lang=lang, en_name=en_name, allow_none=True
+        )
+        for track in station.get("tracks", []):
+            track_en = _id_to_en_name(track.get("track_id", "")) or None
+            track["track_name"] = _to_localized_dict(
+                track.get("track_name", ""), lang=lang, en_name=track_en, is_name=True
+            )
+            track["track_short_name"] = _to_localized_dict(
+                track.get("track_short_name", ""), lang=lang, en_name=track_en
+            )
+
+    for route in entities.get("routes", []):
+        en_name = _id_to_en_name(route.get("route_id", "")) or None
+        route["route_name"] = _to_localized_dict(
+            route.get("route_name", ""), lang=lang, en_name=en_name, is_name=True
+        )
+        for train_key in ["inbound_trains", "outbound_trains"]:
+            trains = route.get(train_key, {})
+            train_items = trains.values() if isinstance(trains, dict) else trains
+            for train in train_items:
+                if isinstance(train, dict):
+                    train["note"] = _to_localized_dict(train.get("note", ""), lang=lang)
+        for diagram_trains in route.get("trains_by_diagram", {}).values():
+            for train_key in ["inbound_trains", "outbound_trains"]:
+                d_trains = diagram_trains.get(train_key, [])
+                d_items = d_trains.values() if isinstance(d_trains, dict) else d_trains
+                for d_train in d_items:
+                    if isinstance(d_train, dict):
+                        d_train["destination"] = _to_localized_dict(
+                            d_train.get("destination"), lang=lang, allow_none=True, is_name=True
+                        )
+
+    for train_type in entities.get("train_types", []):
+        train_type["train_type_name"] = _to_localized_dict(
+            train_type.get("train_type_name", ""), lang=lang, is_name=True
+        )
+        train_type["train_type_short_name"] = _to_localized_dict(
+            train_type.get("train_type_short_name", ""), lang=lang
+        )
+        train_type["train_name"] = _to_localized_dict(
+            train_type.get("train_name"), lang=lang, allow_none=True, is_name=True
+        )
+        if "main_color" in train_type and "primary_color" not in train_type:
+            train_type["primary_color"] = train_type.pop("main_color")
+        else:
+            train_type.pop("main_color", None)
+        train_type.setdefault("primary_color", "#333333")
+        train_type.setdefault("secondary_color", None)
+        train_type.setdefault("timetable_text_color", "#333333")
+        if "background_color" in train_type and "timetable_background_color" not in train_type:
+            train_type["timetable_background_color"] = train_type.pop("background_color")
+        else:
+            train_type.pop("background_color", None)
+        train_type.setdefault("timetable_background_color", "#ffffff")
+
+    for diagram in entities.get("diagrams", []):
+        en_name = _id_to_en_name(diagram.get("diagram_id", "")) or None
+        diagram["diagram_name"] = _to_localized_dict(
+            diagram.get("diagram_name", ""), lang=lang, en_name=en_name, is_name=True
+        )
+        if "diagram_initial" in diagram and "diagram_short_name" not in diagram:
+            diagram_short_raw = diagram.pop("diagram_initial")
+        else:
+            diagram.pop("diagram_initial", None)
+            diagram_short_raw = diagram.get("diagram_short_name", "")
+        diagram["diagram_short_name"] = _to_localized_dict(
+            diagram_short_raw, lang=lang, en_name=en_name
+        )
+        for op in diagram.get("operations", {}).values():
+            if isinstance(op, dict):
+                if "main_color" in op and "background_color" not in op:
+                    op["background_color"] = op.pop("main_color")
+                else:
+                    op.pop("main_color", None)
+                op.setdefault("background_color", "#ffffff")
+                op["start_location"] = _to_localized_dict(op.get("start_location", ""), lang=lang)
+                op["start_track"] = _to_localized_dict(op.get("start_track"), lang=lang, allow_none=True)
+                op["end_location"] = _to_localized_dict(op.get("end_location", ""), lang=lang)
+                op["end_track"] = _to_localized_dict(op.get("end_track"), lang=lang, allow_none=True)
+                op["note"] = _to_localized_dict(op.get("note", ""), lang=lang)
+                for ev in op.get("temporary_stabling_events", []):
+                    if isinstance(ev, dict):
+                        ev["stabled_location"] = _to_localized_dict(ev.get("stabled_location", ""), lang=lang)
+                        ev["note"] = _to_localized_dict(ev.get("note", ""), lang=lang)
+                        if "formations_can_changed" in ev and "formations_can_be_changed" not in ev:
+                            ev["formations_can_be_changed"] = ev.pop("formations_can_changed")
+                        else:
+                            ev.pop("formations_can_changed", None)
+                for sh in op.get("shunting_operations", []):
+                    if isinstance(sh, dict):
+                        sh["note"] = _to_localized_dict(sh.get("note", ""), lang=lang)
+        for og in diagram.get("operation_groups", []):
+            if isinstance(og, dict):
+                og["operation_group_name"] = _to_localized_dict(
+                    og.get("operation_group_name", ""), lang=lang, is_name=True
+                )
+                if "main_color" in og and "background_color" not in og:
+                    og["background_color"] = og.pop("main_color")
+                else:
+                    og.pop("main_color", None)
+                og.setdefault("background_color", "#ffffff")
+
+    metadata["project_schema_version"] = "2027.01.001"
+
+    return data
+
+
 class OptDiaProject:
     """
     optdia_project.ts の定義に基づくプロジェクトデータ管理クラス。
@@ -214,23 +416,29 @@ class OptDiaProject:
             data = {}
 
         # スキーマバージョンに応じた移行処理を順に実行
+        is_new_project = not data
         file_version = data.get("metadata", {}).get("project_schema_version", "")
-        if is_older_schema_version(file_version, "2026.09.002"):
-            data = migrate_to_2026_09_002(data)
-        if is_older_schema_version(data.get("metadata", {}).get("project_schema_version", ""), "2026.10.001"):
-            data = migrate_to_2026_10_001(data)
-        if is_older_schema_version(data.get("metadata", {}).get("project_schema_version", ""), "2026.11.001"):
-            data = migrate_to_2026_11_001(data)
+        if not is_new_project:
+            if is_older_schema_version(file_version, "2026.09.002"):
+                data = migrate_to_2026_09_002(data)
+            if is_older_schema_version(data.get("metadata", {}).get("project_schema_version", ""), "2026.10.001"):
+                data = migrate_to_2026_10_001(data)
+            if is_older_schema_version(data.get("metadata", {}).get("project_schema_version", ""), "2026.11.001"):
+                data = migrate_to_2026_11_001(data)
+            if is_older_schema_version(data.get("metadata", {}).get("project_schema_version", ""), "2027.01.001"):
+                data = migrate_to_2027_01_001(data)
 
         # メタデータの読み込みと最小限の初期値設定
         self.metadata = data.get("metadata", {})
         # 指定されたキーが存在しない場合にデフォルト値をセット
         self.metadata.setdefault("railroad_id", None)
-        self.metadata.setdefault("railroad_name", "")
+        self.metadata.setdefault("language", DEFAULT_PROJECT_LANGUAGE)
+        self.metadata.setdefault("railroad_name", {})
         self.metadata.setdefault("timetable_revision_date", None)
-        self.metadata.setdefault("description", "")
-        self.metadata.setdefault("license_text", "")
+        self.metadata.setdefault("description", {})
+        self.metadata.setdefault("license_text", {})
         self.metadata.setdefault("timezone", "Asia/Tokyo")
+        self.metadata.setdefault("time_resolution_seconds", 60 if is_new_project else 1)
         self.metadata.setdefault("publishers", [])
         self.metadata.setdefault("project_schema_version", PROJECT_SCHEMA_VERSION)
 
@@ -352,6 +560,41 @@ class OptDiaProject:
         # このデータは保存時には除去される (一時的な管理用データ)
         self.operation_train_lookup: dict = {}
         self._build_operation_train_lookup()
+
+    def get_localized_text(self, value, lang: str = None, default: str = "") -> str:
+        """
+        多言語辞書(optdia_localized_name / optdia_localized_text)から指定言語の文字列を取得する。
+        lang を省略した場合はプロジェクトメタデータの "language" を使用する。
+        """
+        if value is None:
+            return default
+        if isinstance(value, str):
+            return value
+        if isinstance(value, dict):
+            target_lang = lang if lang is not None else self.metadata.get("language", DEFAULT_PROJECT_LANGUAGE)
+            if target_lang in value and value[target_lang] is not None:
+                return value[target_lang]
+            if DEFAULT_PROJECT_LANGUAGE in value and value[DEFAULT_PROJECT_LANGUAGE] is not None:
+                return value[DEFAULT_PROJECT_LANGUAGE]
+            for v in value.values():
+                if v is not None:
+                    return v
+        return default
+
+    def set_localized_text(self, container: dict, key: str, text, lang: str = None, allow_none: bool = False):
+        """
+        コンテナの指定キーの多言語辞書に指定言語の文字列を設定する。
+        lang を省略した場合はプロジェクトメタデータの "language" を使用する。
+        """
+        if text is None and allow_none:
+            container[key] = None
+            return
+        target_lang = lang if lang is not None else self.metadata.get("language", DEFAULT_PROJECT_LANGUAGE)
+        current = container.get(key)
+        if not isinstance(current, dict):
+            current = {}
+        current[target_lang] = "" if text is None else str(text)
+        container[key] = current
 
     def _normalize_train_stops_for_save(self, stops):
         """保存用に、不要なデータの削除と、同一駅・同一区間の連続するデータの統合を行う"""

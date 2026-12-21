@@ -43,7 +43,7 @@ interface optdia_project_metadata {
     timetable_revision_date: string | null; // ダイヤ改正日(YYYY-MM-DD形式、未入力の場合はnull)
     description: optdia_localized_text; // 路線系統についての説明文
     license_text: optdia_localized_text; // プロジェクトファイルのライセンス文
-    timezone: string; //プロジェクトファイルで使用される時刻のタイムゾーンのIANA time zone identifier (デフォルト値は Asia/Tokyo)
+    timezone: string; // プロジェクトファイルで使用される時刻のタイムゾーンのIANA time zone identifier (デフォルト値は Asia/Tokyo)
     time_resolution_seconds: 1 | 2 | 5 | 10 | 15 | 20 | 30 | 60; // 時刻の分解能(秒単位)
     publishers: optdia_publisher[]; // プロジェクトファイルの作成者情報を表示順に配列で
     project_schema_version: string; // プロジェクトファイルの仕様バージョン
@@ -181,7 +181,7 @@ interface optdia_train_type {
     train_type_id: string; // 列車種別ID(ランダムな英数字12文字)
     train_type_name: optdia_localized_name; // 列車種別名
     train_type_short_name: optdia_localized_text; // 列車種別の短縮名
-    train_name: optdia_localized_name | null;// 列車愛称(ない場合はnull)
+    train_name: optdia_localized_name | null; // 列車愛称(ない場合はnull)
     is_in_service: boolean; // 営業列車の種別か否か
     primary_color: string; // 列車種別の主色(デフォルト値は #333333)
     secondary_color: string | null; // 列車種別の副色(主色と十分な明度差のある色を推奨、設定しない場合はnull)
@@ -273,7 +273,7 @@ interface optdia_temporary_stabling_event {
     stabled_location: optdia_localized_text; // 入庫場所名
     start_time: string; // 入庫時刻(hh:mm:ss形式)
     end_time: string; // 出庫時刻(hh:mm:ss形式)
-    formations_can_changed: boolean; // 編成が変更される可能性があるか否か
+    formations_can_be_changed: boolean; // 編成が変更される可能性があるか否か
     note: optdia_localized_text; // 備考
 }
 
@@ -310,7 +310,7 @@ interface optdia_calendar_period {
     start_date: string | null; // 期間の開始日(YYYY-MM-DD形式、未定義の場合はnull)
     end_date: string | null; // 期間の終了日(YYYY-MM-DD形式、無期限の場合はnull)
     sunday: string | null; // 日曜に施行される運転ダイヤのID(未定義の場合はnull)
-    monday: string | null; //月曜に施行される運転ダイヤのID(未定義の場合はnull)
+    monday: string | null; // 月曜に施行される運転ダイヤのID(未定義の場合はnull)
     tuesday: string | null; // 火曜に施行される運転ダイヤのID(未定義の場合はnull)
     wednesday: string | null; // 水曜に施行される運転ダイヤのID(未定義の場合はnull)
     thursday: string | null; // 木曜に施行される運転ダイヤのID(未定義の場合はnull)

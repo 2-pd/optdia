@@ -1102,7 +1102,7 @@
           "pattern": "^[0-9][0-9]:[0-5][0-9]:[0-5][0-9]$",
           "description": "出庫時刻(hh:mm:ss形式)"
         },
-        "formations_can_changed": {
+        "formations_can_be_changed": {
           "type": "boolean",
           "description": "編成が変更される可能性があるか否か"
         },
@@ -1115,7 +1115,7 @@
         "stabled_location",
         "start_time",
         "end_time",
-        "formations_can_changed",
+        "formations_can_be_changed",
         "note"
       ],
       "additionalProperties": false
