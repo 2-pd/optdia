@@ -268,15 +268,16 @@ class TrainTypeEditorDialog(QDialog):
         self.duplicate_tt_button.setEnabled(True)
         self.delete_tt_button.setEnabled(True)
 
-        self.tt_name_edit.setText(tt_data.get("train_type_name", ""))
-        self.tt_nickname_edit.setText(tt_data.get("train_name") or "")
-        self.tt_short_name_edit.setText(tt_data.get("train_type_short_name", ""))
+        lang = self.project.metadata.get("language", "ja")
+        self.tt_name_edit.setText(self.project.get_localized_text(tt_data.get("train_type_name"), lang))
+        self.tt_nickname_edit.setText(self.project.get_localized_text(tt_data.get("train_name"), lang))
+        self.tt_short_name_edit.setText(self.project.get_localized_text(tt_data.get("train_type_short_name"), lang))
         self.tt_in_service_check.setChecked(tt_data.get("is_in_service", True))
 
-        main_color = tt_data.get("main_color", "#333333")
+        main_color = tt_data.get("primary_color", "#333333")
         self.tt_main_color_picker.set_color(main_color)
 
-        bg_color = tt_data.get("background_color", "#ffffff")
+        bg_color = tt_data.get("timetable_background_color", "#ffffff")
         self.tt_bg_color_picker.set_color(bg_color)
 
         self.tt_type_code_edit.setText(tt_data.get("train_type_code") or "")
@@ -309,10 +310,14 @@ class TrainTypeEditorDialog(QDialog):
         tt_data = self.project.train_types.get(tt_id)
         if not tt_data: return
 
-        tt_data["train_type_name"] = self.tt_name_edit.text()
+        lang = self.project.metadata.get("language", "ja")
+        self.project.set_localized_text(tt_data, "train_type_name", self.tt_name_edit.text(), lang=lang)
         nickname = self.tt_nickname_edit.text().strip()
-        tt_data["train_name"] = nickname if nickname else None
-        tt_data["train_type_short_name"] = self.tt_short_name_edit.text()
+        if nickname:
+            self.project.set_localized_text(tt_data, "train_name", nickname, lang=lang)
+        else:
+            tt_data["train_name"] = None
+        self.project.set_localized_text(tt_data, "train_type_short_name", self.tt_short_name_edit.text(), lang=lang)
         tt_data["is_in_service"] = self.tt_in_service_check.isChecked()
         tt_data["line_weight"] = self.tt_weight_combo.currentData()
         tt_data["line_style"] = self.tt_style_combo.currentData()
@@ -322,10 +327,10 @@ class TrainTypeEditorDialog(QDialog):
         self._update_line_sample()
 
         # リストの再描画のためにアイテムのテキストを再セット
-        name = tt_data["train_type_name"]
-        train_name = tt_data["train_name"]
+        name = self.project.get_localized_text(tt_data.get("train_type_name"), lang)
+        train_name = self.project.get_localized_text(tt_data.get("train_name"), lang)
         display_name = f"{name} {train_name}" if train_name else name
-        main_color = tt_data.get("main_color", "#333333")
+        main_color = tt_data.get("primary_color", "#333333")
         html_text = f"<span style='color: {main_color};'>{display_name}</span>"
         selected_items[0].setText(html_text)
 
@@ -340,7 +345,7 @@ class TrainTypeEditorDialog(QDialog):
         tt_data = self.project.train_types.get(tt_id)
         if not tt_data: return
 
-        tt_data["main_color"] = new_hex
+        tt_data["primary_color"] = new_hex
         self._on_train_type_form_changed()
 
     def _on_tt_bg_color_changed(self, new_hex: str):
@@ -351,7 +356,7 @@ class TrainTypeEditorDialog(QDialog):
         tt_data = self.project.train_types.get(tt_id)
         if not tt_data: return
 
-        tt_data["background_color"] = new_hex
+        tt_data["timetable_background_color"] = new_hex
         selected_items[0].setBackground(QColor(new_hex))
         self._on_train_type_form_changed()
 
@@ -360,12 +365,12 @@ class TrainTypeEditorDialog(QDialog):
         self.train_type_list_widget.clear()
         for tt_id in self.project.train_types_order:
             tt = self.project.train_types[tt_id]
-            name = tt.get("train_type_name", "")
-            train_name = tt.get("train_name")
+            name = self.project.get_localized_text(tt.get("train_type_name"))
+            train_name = self.project.get_localized_text(tt.get("train_name"))
             display_name = f"{name} {train_name}" if train_name else name
 
-            main_color = tt.get("main_color", "#333333")
-            bg_color = tt.get("background_color", "#ffffff")
+            main_color = tt.get("primary_color", "#333333")
+            bg_color = tt.get("timetable_background_color", "#ffffff")
 
             # 文字色を反映したHTMLテキストを生成
             html_text = f"<span style='color: {main_color};'>{display_name}</span>"
@@ -385,15 +390,20 @@ class TrainTypeEditorDialog(QDialog):
                 if new_id not in self.project.train_types:
                     break
 
+            lang = self.project.metadata.get("language", "ja")
             nickname = dialog.nickname_edit.text().strip()
+            tt_name_text = dialog.name_edit.text().strip()
+            tt_short_text = dialog.short_name_edit.text().strip()
             new_type = {
                 "train_type_id": new_id,
-                "train_type_name": dialog.name_edit.text().strip(),
-                "train_type_short_name": dialog.short_name_edit.text().strip(),
-                "train_name": nickname if nickname else None,
+                "train_type_name": {lang: tt_name_text} if tt_name_text else {},
+                "train_type_short_name": {lang: tt_short_text} if tt_short_text else {},
+                "train_name": {lang: nickname} if nickname else None,
                 "is_in_service": True,
-                "main_color": "#333333",
-                "background_color": "#ffffff",
+                "primary_color": "#333333",
+                "secondary_color": None,
+                "timetable_text_color": "#333333",
+                "timetable_background_color": "#ffffff",
                 "line_weight": "normal",
                 "line_style": "solid",
                 "train_type_code": None
@@ -452,9 +462,12 @@ class TrainTypeEditorDialog(QDialog):
                 break
 
         # データを複製し、IDと名前を更新
-        new_type = original_tt_data.copy()
+        lang = self.project.metadata.get("language", "ja")
+        new_type = copy.deepcopy(original_tt_data) if "copy" in globals() else dict(original_tt_data)
         new_type["train_type_id"] = new_id
-        new_type["train_type_name"] = f"(コピー) {original_tt_data.get('train_type_name', '')}"
+        orig_name = self.project.get_localized_text(original_tt_data.get("train_type_name"), lang)
+        new_type["train_type_name"] = dict(original_tt_data.get("train_type_name")) if isinstance(original_tt_data.get("train_type_name"), dict) else {}
+        new_type["train_type_name"][lang] = f"(コピー) {orig_name}"
 
         # コピー元の直後に挿入する
         insert_index = self.project.train_types_order.index(original_tt_id) + 1
@@ -474,7 +487,7 @@ class TrainTypeEditorDialog(QDialog):
         tt_data = self.project.train_types.get(tt_id)
 
         self.line_sample_widget.set_line_properties(
-            tt_data.get("main_color", "#333333"),
+            tt_data.get("primary_color", "#333333"),
             tt_data.get("line_weight", "normal"),
             tt_data.get("line_style", "solid")
         )

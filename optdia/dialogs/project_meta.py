@@ -4,7 +4,8 @@ from PySide6.QtCore import Qt, QDate, QEvent
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
     QPushButton, QTabWidget, QWidget, QDateEdit, QComboBox,
-    QListWidget, QListWidgetItem, QGroupBox, QFormLayout, QAbstractItemView
+    QListWidget, QListWidgetItem, QGroupBox, QFormLayout, QAbstractItemView,
+    QMessageBox
 )
 from core.project import OptDiaProject
 
@@ -40,8 +41,9 @@ class PublisherItemWidget(QGroupBox):
     """
     作成者情報の1件を表示・編集するグループボックスウィジェット
     """
-    def __init__(self, index: int, name: str = "", url: str = "", on_delete=None, parent=None):
+    def __init__(self, index: int, project: OptDiaProject, name: str = "", url: str = "", description: str = "", on_delete=None, parent=None):
         super().__init__(f"作成者{index}", parent)
+        self.project = project
         self.on_delete_callback = on_delete
 
         layout = QVBoxLayout(self)
@@ -57,6 +59,10 @@ class PublisherItemWidget(QGroupBox):
 
         self.url_edit = QLineEdit(url)
         form_layout.addRow("作成者URL:", self.url_edit)
+
+        self.description_edit = QPlainTextEdit(description)
+        self.description_edit.setFixedHeight(70)
+        form_layout.addRow("説明:", self.description_edit)
 
         layout.addLayout(form_layout)
 
@@ -74,12 +80,13 @@ class PublisherItemWidget(QGroupBox):
     def update_index(self, index: int):
         self.setTitle(f"作成者{index}")
 
-    def get_publisher_data(self) -> dict:
+    def get_publisher_data(self, lang: str = "ja", existing_pub: dict = None) -> dict:
         url_text = self.url_edit.text().strip()
-        return {
-            "publisher_name": self.name_edit.text(),
-            "publisher_url": url_text if url_text else None
-        }
+        pub = dict(existing_pub) if existing_pub else {}
+        self.project.set_localized_text(pub, "publisher_name", self.name_edit.text(), lang=lang)
+        pub["publisher_url"] = url_text if url_text else None
+        self.project.set_localized_text(pub, "publisher_description", self.description_edit.toPlainText(), lang=lang)
+        return pub
 
     def _on_delete_clicked(self):
         if self.on_delete_callback:
@@ -129,27 +136,33 @@ class ProjectPropertiesDialog(QDialog):
         layout.setContentsMargins(15, 15, 15, 15)
         layout.setSpacing(6)
 
+        # 路線系統ID〜タイムゾーン (ラベルと入力欄を横並びで配置)
+        form_layout = QFormLayout()
+        form_layout.setContentsMargins(0, 0, 0, 0)
+        form_layout.setSpacing(6)
+
         # 路線系統ID
-        layout.addWidget(QLabel("路線系統ID:"))
+        id_container = QVBoxLayout()
+        id_container.setContentsMargins(0, 0, 0, 0)
+        id_container.setSpacing(2)
         self.id_edit = QLineEdit(self.project.metadata.get("railroad_id") or "")
         self.id_edit.setPlaceholderText("例) nankai_nankai")
         self.id_edit.textChanged.connect(self._clear_id_warning)
-        layout.addWidget(self.id_edit)
+        id_container.addWidget(self.id_edit)
 
         # 警告表示用ラベル
         self.warning_label = QLabel("")
         self.warning_label.setStyleSheet("color: #cc3333; padding-left: 5px;")
-        layout.addWidget(self.warning_label)
+        id_container.addWidget(self.warning_label)
+        form_layout.addRow("路線系統ID:", id_container)
 
         # 路線系統名
-        layout.addWidget(QLabel("路線系統名:"))
-        self.name_edit = QLineEdit(self.project.metadata.get("railroad_name", ""))
+        lang = self.project.metadata.get("language", "ja")
+        self.name_edit = QLineEdit(self.project.get_localized_text(self.project.metadata.get("railroad_name"), lang))
         self.name_edit.setPlaceholderText("例) 南海電鉄 南海本線・空港線")
-        layout.addWidget(self.name_edit)
-        layout.addSpacing(10)
+        form_layout.addRow("路線系統名:", self.name_edit)
 
         # ダイヤ改正日
-        layout.addWidget(QLabel("ダイヤ改正日:"))
         date_layout = QHBoxLayout()
         date_layout.setContentsMargins(0, 0, 0, 0)
         date_layout.setSpacing(5)
@@ -170,12 +183,9 @@ class ProjectPropertiesDialog(QDialog):
         self.delete_date_btn.setFixedWidth(60)
         self.delete_date_btn.clicked.connect(self._on_clear_date_clicked)
         date_layout.addWidget(self.delete_date_btn)
-
-        layout.addLayout(date_layout)
-        layout.addSpacing(10)
+        form_layout.addRow("ダイヤ改正日:", date_layout)
 
         # タイムゾーン
-        layout.addWidget(QLabel("タイムゾーン:"))
         self.timezone_combo = QComboBox()
         self._populate_timezones()
         current_tz = self.project.metadata.get("timezone", "Asia/Tokyo")
@@ -186,18 +196,40 @@ class ProjectPropertiesDialog(QDialog):
             # 見つからない場合は追加して選択
             self.timezone_combo.addItem(current_tz)
             self.timezone_combo.setCurrentIndex(self.timezone_combo.count() - 1)
-        layout.addWidget(self.timezone_combo)
+        form_layout.addRow("タイムゾーン:", self.timezone_combo)
+
+        layout.addLayout(form_layout)
+        layout.addSpacing(10)
+
+        # 時刻の分解能
+        layout.addWidget(QLabel("時刻の分解能:"))
+        self.time_resolution_combo = QComboBox()
+        for res in (1, 2, 5, 10, 15, 20, 30, 60):
+            self.time_resolution_combo.addItem(f"{res}秒", res)
+        self._initial_time_resolution = self.project.metadata.get("time_resolution_seconds", 1)
+        res_idx = self.time_resolution_combo.findData(self._initial_time_resolution)
+        if res_idx >= 0:
+            self.time_resolution_combo.setCurrentIndex(res_idx)
+        layout.addWidget(self.time_resolution_combo)
+
+        res_info_label = QLabel(
+            "このプロジェクトで使用可能な最小の時刻単位を設定します。\n"
+            "時刻表や運用表で時刻の分解能に設定された値よりも細かい精度で時刻が入力されたときは、自動的に四捨五入が行われます。"
+        )
+        res_info_label.setProperty("class", "informational_text")
+        res_info_label.setWordWrap(True)
+        layout.addWidget(res_info_label)
         layout.addSpacing(10)
 
         # 説明
         layout.addWidget(QLabel("説明:"))
-        self.description_edit = QPlainTextEdit(self.project.metadata.get("description", ""))
+        self.description_edit = QPlainTextEdit(self.project.get_localized_text(self.project.metadata.get("description"), lang))
         layout.addWidget(self.description_edit)
         layout.addSpacing(10)
 
         # ライセンス
         layout.addWidget(QLabel("ライセンス:"))
-        self.license_edit = QPlainTextEdit(self.project.metadata.get("license_text", ""))
+        self.license_edit = QPlainTextEdit(self.project.get_localized_text(self.project.metadata.get("license_text"), lang))
         layout.addWidget(self.license_edit)
 
         self.tab_widget.addTab(basic_tab, "基本情報")
@@ -246,9 +278,14 @@ class ProjectPropertiesDialog(QDialog):
         layout.addWidget(self.add_publisher_button)
 
         # 既存の作成者情報を投入
+        lang = self.project.metadata.get("language", "ja")
         publishers = self.project.metadata.get("publishers", [])
         for pub in publishers:
-            self._add_publisher_item(pub.get("publisher_name", ""), pub.get("publisher_url") or "")
+            self._add_publisher_item(
+                self.project.get_localized_text(pub.get("publisher_name"), lang),
+                pub.get("publisher_url") or "",
+                self.project.get_localized_text(pub.get("publisher_description"), lang),
+            )
 
         self.tab_widget.addTab(pub_tab, "作成者情報")
 
@@ -280,9 +317,11 @@ class ProjectPropertiesDialog(QDialog):
                 return
         self._current_tab_index = new_index
 
-    def _add_publisher_item(self, name: str = "", url: str = ""):
+    def _add_publisher_item(self, name: str = "", url: str = "", description: str = ""):
         index = self.publisher_list_widget.count() + 1
-        item_widget = PublisherItemWidget(index, name, url, on_delete=self._on_delete_publisher)
+        item_widget = PublisherItemWidget(
+            index, self.project, name, url, description, on_delete=self._on_delete_publisher
+        )
 
         list_item = QListWidgetItem()
         list_item.setSizeHint(item_widget.sizeHint())
@@ -290,7 +329,7 @@ class ProjectPropertiesDialog(QDialog):
         self.publisher_list_widget.setItemWidget(list_item, item_widget)
 
     def _on_add_publisher(self):
-        self._add_publisher_item("", "")
+        self._add_publisher_item("", "", "")
         self.publisher_list_widget.scrollToBottom()
 
     def _on_delete_publisher(self, widget: PublisherItemWidget):
@@ -317,9 +356,10 @@ class ProjectPropertiesDialog(QDialog):
             return
 
         # メタデータを更新
+        lang = self.project.metadata.get("language", "ja")
         railroad_id = self.id_edit.text().strip()
         self.project.metadata["railroad_id"] = railroad_id if railroad_id else None
-        self.project.metadata["railroad_name"] = self.name_edit.text()
+        self.project.set_localized_text(self.project.metadata, "railroad_name", self.name_edit.text(), lang=lang)
 
         # ダイヤ改正日
         if self.date_edit.date() == self.date_edit.minimumDate():
@@ -328,8 +368,26 @@ class ProjectPropertiesDialog(QDialog):
             self.project.metadata["timetable_revision_date"] = self.date_edit.date().toString("yyyy-MM-dd")
 
         self.project.metadata["timezone"] = self.timezone_combo.currentText()
-        self.project.metadata["description"] = self.description_edit.toPlainText()
-        self.project.metadata["license_text"] = self.license_edit.toPlainText()
+
+        # 時刻の分解能
+        new_resolution = self.time_resolution_combo.currentData()
+        if new_resolution is not None:
+            if new_resolution > self._initial_time_resolution:
+                reply = QMessageBox.question(
+                    self,
+                    "確認",
+                    "時刻の分解能を元の値より粗い精度に変更しようとしています。\n"
+                    "このまま変更を行うと、変更後の秒数よりも細かい精度で設定された各種時刻は全て新しい分解能の値に合わせて四捨五入されます。",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No,
+                )
+                if reply != QMessageBox.Yes:
+                    return
+                self.project.round_all_times(new_resolution)
+            self.project.metadata["time_resolution_seconds"] = new_resolution
+
+        self.project.set_localized_text(self.project.metadata, "description", self.description_edit.toPlainText(), lang=lang)
+        self.project.set_localized_text(self.project.metadata, "license_text", self.license_edit.toPlainText(), lang=lang)
 
         # 作成者情報
         publishers = []
@@ -337,7 +395,7 @@ class ProjectPropertiesDialog(QDialog):
             item = self.publisher_list_widget.item(i)
             widget = self.publisher_list_widget.itemWidget(item)
             if isinstance(widget, PublisherItemWidget):
-                publishers.append(widget.get_publisher_data())
+                publishers.append(widget.get_publisher_data(lang=lang))
         self.project.metadata["publishers"] = publishers
 
         self.accept()

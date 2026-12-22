@@ -11,40 +11,6 @@ PROJECT_SCHEMA_VERSION = "2027.01.001"
 DEFAULT_PROJECT_LANGUAGE = "ja"
 
 
-def _id_to_en_name(entity_id: str) -> str:
-    """IDから英語表記の名称を生成する（先頭小文字を大文字化、アンダーバーを半角スペースに置換）"""
-    if not entity_id:
-        return ""
-    name = entity_id.replace("_", " ")
-    if name and "a" <= name[0] <= "z":
-        name = name[0].upper() + name[1:]
-    return name
-
-
-def _to_localized_dict(
-    value,
-    lang: str = DEFAULT_PROJECT_LANGUAGE,
-    en_name: str = None,
-    allow_none: bool = False,
-    is_name: bool = False,
-    ja_hira: str = None,
-):
-    """文字列またはNoneを多言語辞書形式に変換する"""
-    if value is None:
-        if allow_none:
-            return None
-        result = {}
-    elif isinstance(value, dict):
-        result = dict(value)
-    else:
-        result = {lang: str(value)}
-    if en_name is not None and "en" not in result:
-        result["en"] = en_name
-    if is_name and "ja-Hira" not in result:
-        result["ja-Hira"] = "" if ja_hira is None else str(ja_hira)
-    return result
-
-
 class SchemaVersionError(Exception):
     """プロジェクトファイルの仕様バージョンがアプリケーションより新しい場合に発生する例外"""
     pass
@@ -54,6 +20,16 @@ class SchemaVersionError(Exception):
 def generate_random_id(id_length: int = 16) -> str:
     chars = string.ascii_letters + string.digits
     return "".join(random.choices(chars, k=id_length))
+
+
+def id_to_en_name(entity_id: str) -> str:
+    """IDから英語表記の名称を生成する（先頭小文字を大文字化、アンダーバーを半角スペースに置換）"""
+    if not entity_id:
+        return ""
+    name = entity_id.replace("_", " ")
+    if name and "a" <= name[0] <= "z":
+        name = name[0].upper() + name[1:]
+    return name
 
 
 def is_newer_schema_version(file_version: str, current_version: str) -> bool:
@@ -237,6 +213,30 @@ def migrate_to_2026_11_001(data: dict) -> dict:
     return data
 
 
+def _to_localized_dict(
+    value,
+    lang: str = DEFAULT_PROJECT_LANGUAGE,
+    en_name: str = None,
+    allow_none: bool = False,
+    is_name: bool = False,
+    ja_hira: str = None,
+):
+    """文字列またはNoneを多言語辞書形式に変換する"""
+    if value is None:
+        if allow_none:
+            return None
+        result = {}
+    elif isinstance(value, dict):
+        result = dict(value)
+    else:
+        result = {lang: str(value)}
+    if en_name is not None and "en" not in result:
+        result["en"] = en_name
+    if is_name and "ja-Hira" not in result:
+        result["ja-Hira"] = "" if ja_hira is None else str(ja_hira)
+    return result
+
+
 def migrate_to_2027_01_001(data: dict) -> dict:
     """
     2026.11.001 の仕様で作成されたプロジェクトデータ辞書を 2027.01.001 の仕様へ移行する。
@@ -254,7 +254,7 @@ def migrate_to_2027_01_001(data: dict) -> dict:
     metadata.setdefault("time_resolution_seconds", 1)
 
     railroad_id = metadata.get("railroad_id")
-    railroad_en = _id_to_en_name(railroad_id) if railroad_id else None
+    railroad_en = id_to_en_name(railroad_id) if railroad_id else None
     metadata["railroad_name"] = _to_localized_dict(
         metadata.get("railroad_name", ""), lang=lang, en_name=railroad_en, is_name=True
     )
@@ -271,7 +271,7 @@ def migrate_to_2027_01_001(data: dict) -> dict:
     entities = data.setdefault("entities", {})
 
     for agency in entities.get("agencies", []):
-        en_name = _id_to_en_name(agency.get("agency_id", "")) or None
+        en_name = id_to_en_name(agency.get("agency_id", "")) or None
         agency["agency_name"] = _to_localized_dict(
             agency.get("agency_name", ""), lang=lang, en_name=en_name, is_name=True
         )
@@ -280,13 +280,13 @@ def migrate_to_2027_01_001(data: dict) -> dict:
         )
 
     for line in entities.get("lines", []):
-        en_name = _id_to_en_name(line.get("line_id", "")) or None
+        en_name = id_to_en_name(line.get("line_id", "")) or None
         line["line_name"] = _to_localized_dict(
             line.get("line_name", ""), lang=lang, en_name=en_name, is_name=True
         )
 
     for station_id, station in entities.get("stations", {}).items():
-        en_name = _id_to_en_name(station_id) or None
+        en_name = id_to_en_name(station_id) or None
         kana = station.pop("station_name_kana", "")
         station["station_name"] = _to_localized_dict(
             station.get("station_name", ""), lang=lang, en_name=en_name, is_name=True, ja_hira=kana
@@ -300,7 +300,7 @@ def migrate_to_2027_01_001(data: dict) -> dict:
             station_short_raw, lang=lang, en_name=en_name, allow_none=True
         )
         for track in station.get("tracks", []):
-            track_en = _id_to_en_name(track.get("track_id", "")) or None
+            track_en = id_to_en_name(track.get("track_id", "")) or None
             track["track_name"] = _to_localized_dict(
                 track.get("track_name", ""), lang=lang, en_name=track_en, is_name=True
             )
@@ -309,7 +309,7 @@ def migrate_to_2027_01_001(data: dict) -> dict:
             )
 
     for route in entities.get("routes", []):
-        en_name = _id_to_en_name(route.get("route_id", "")) or None
+        en_name = id_to_en_name(route.get("route_id", "")) or None
         route["route_name"] = _to_localized_dict(
             route.get("route_name", ""), lang=lang, en_name=en_name, is_name=True
         )
@@ -353,7 +353,7 @@ def migrate_to_2027_01_001(data: dict) -> dict:
         train_type.setdefault("timetable_background_color", "#ffffff")
 
     for diagram in entities.get("diagrams", []):
-        en_name = _id_to_en_name(diagram.get("diagram_id", "")) or None
+        en_name = id_to_en_name(diagram.get("diagram_id", "")) or None
         diagram["diagram_name"] = _to_localized_dict(
             diagram.get("diagram_name", ""), lang=lang, en_name=en_name, is_name=True
         )
@@ -595,6 +595,60 @@ class OptDiaProject:
             current = {}
         current[target_lang] = "" if text is None else str(text)
         container[key] = current
+
+    @staticmethod
+    def round_time_str(time_str: str, resolution_seconds: int) -> str:
+        """hh:mm:ss 形式の時刻文字列を指定された分解能(秒)に合わせて四捨五入する"""
+        if not time_str or not isinstance(time_str, str) or resolution_seconds <= 1:
+            return time_str
+        parts = time_str.split(":")
+        if len(parts) != 3:
+            return time_str
+        try:
+            h, m, s = int(parts[0]), int(parts[1]), int(parts[2])
+        except ValueError:
+            return time_str
+        total_seconds = h * 3600 + m * 60 + s
+        remainder = total_seconds % resolution_seconds
+        if remainder * 2 >= resolution_seconds:
+            rounded_seconds = total_seconds - remainder + resolution_seconds
+        else:
+            rounded_seconds = total_seconds - remainder
+        nh = rounded_seconds // 3600
+        nm = (rounded_seconds % 3600) // 60
+        ns = rounded_seconds % 60
+        return f"{nh:02d}:{nm:02d}:{ns:02d}"
+
+    def round_all_times(self, resolution_seconds: int):
+        """プロジェクトデータ内の全ての hh:mm:ss 形式の時刻を指定された分解能(秒)に合わせて四捨五入する"""
+        if resolution_seconds <= 1:
+            return
+
+        # 列車 stops の arrival_time / departure_time
+        for route in self.routes.values():
+            for train_key in ("inbound_trains", "outbound_trains"):
+                for train in route.get(train_key, {}).values():
+                    for stop in train.get("stops", []):
+                        if stop.get("arrival_time") is not None:
+                            stop["arrival_time"] = self.round_time_str(stop["arrival_time"], resolution_seconds)
+                        if stop.get("departure_time") is not None:
+                            stop["departure_time"] = self.round_time_str(stop["departure_time"], resolution_seconds)
+
+        # 運用 / 一時入庫 / 駅構内入換 の時刻
+        for diagram in self.diagrams.values():
+            for op in diagram.get("operations", {}).values():
+                if op.get("start_time") is not None:
+                    op["start_time"] = self.round_time_str(op["start_time"], resolution_seconds)
+                if op.get("end_time") is not None:
+                    op["end_time"] = self.round_time_str(op["end_time"], resolution_seconds)
+                for ev in op.get("temporary_stabling_events", []):
+                    if ev.get("start_time") is not None:
+                        ev["start_time"] = self.round_time_str(ev["start_time"], resolution_seconds)
+                    if ev.get("end_time") is not None:
+                        ev["end_time"] = self.round_time_str(ev["end_time"], resolution_seconds)
+                for sh in op.get("shunting_operations", []):
+                    if sh.get("shunting_time") is not None:
+                        sh["shunting_time"] = self.round_time_str(sh["shunting_time"], resolution_seconds)
 
     def _normalize_train_stops_for_save(self, stops):
         """保存用に、不要なデータの削除と、同一駅・同一区間の連続するデータの統合を行う"""

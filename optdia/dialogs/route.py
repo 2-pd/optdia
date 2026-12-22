@@ -93,8 +93,8 @@ class SelectSegmentDialog(QDialog):
         for lid in self.project.lines_order:
             line = self.project.lines[lid]
             if len(line.get("station_entries", [])) >= 2:
-                self.line_combo.addItem(line.get("line_name", lid), lid)
-        
+                self.line_combo.addItem(self.project.get_localized_text(line.get("line_name"), default=lid), lid)
+
         form_layout.addRow("路線:", self.line_combo)
 
         # 区間選択 (始点 〜 終点)
@@ -189,16 +189,16 @@ class SelectSegmentDialog(QDialog):
         self.end_combo.clear()
         line_id = self.line_combo.currentData()
         if not line_id: return
-        
+
         line_data = self.project.lines.get(line_id)
         for s_item in line_data.get("station_entries", []):
             eid = s_item.get("station_entry_id")
             sid = s_item.get("station_id")
-            s_name = self.project.stations.get(sid, {}).get("station_name", sid)
+            s_name = self.project.get_localized_text(self.project.stations.get(sid, {}).get("station_name"), default=sid)
             data_val = eid if eid else sid
             self.start_combo.addItem(s_name, data_val)
             self.end_combo.addItem(s_name, data_val)
-        
+
         if self.start_combo.count() >= 2:
             self.end_combo.setCurrentIndex(self.end_combo.count() - 1)
 
@@ -280,7 +280,7 @@ class SelectSegmentDialog(QDialog):
             # 逆向き
             for i in range(idx_start, idx_end - 1, -1): # range(start, stop, step) -> stop is exclusive
                 stations.append(line_entry_ids[i])
-        
+
         return stations
 
     def _get_segment_direction(self, line_id, start_station_entry, end_station_entry):
@@ -325,7 +325,7 @@ class SelectSegmentDialog(QDialog):
         if self.start_combo.currentData() == self.end_combo.currentData():
             QMessageBox.warning(self, "エラー", "区間の起点と終点に同じ駅を設定することはできません。")
             return
-        
+
         new_segment_data = self.get_data()
         new_line_id = new_segment_data["line_id"]
         new_start_entry = new_segment_data["start_station_entry"]
@@ -357,7 +357,7 @@ class SelectSegmentDialog(QDialog):
                     if new_edges.intersection(existing_edges):
                         QMessageBox.warning(self, "エラー", "この区間は、既に登録されている他の区間と重複しています。方向が同じ区間は重複できません。")
                         return
-        
+
         self.accept()
 
 
@@ -385,7 +385,7 @@ class SplitSegmentDialog(QDialog):
             else:
                 station_ids = [s.get("station_id") for s in station_entries]
                 idx_start = station_ids.index(start_eid)
-            
+
             if end_eid in entry_ids:
                 idx_end = entry_ids.index(end_eid)
             else:
@@ -404,7 +404,7 @@ class SplitSegmentDialog(QDialog):
         for s_entry in intermediate_entries:
             eid = s_entry.get("station_entry_id")
             sid = s_entry.get("station_id")
-            s_name = self.project.stations.get(sid, {}).get("station_name", sid)
+            s_name = self.project.get_localized_text(self.project.stations.get(sid, {}).get("station_name"), default=sid)
             data_val = eid if eid else sid
             self.station_combo.addItem(s_name, data_val)
 
@@ -576,7 +576,7 @@ class RouteEditorDialog(QDialog):
         self.station_preview_area.setFixedWidth(220)
         self.station_preview_area.setWidgetResizable(True)
         self.station_preview_area.setStyleSheet("QScrollArea { border: none; border-left: 1px solid #dddddd; }")
-        
+
         self.station_preview_content = QWidget()
         self.station_preview_content.setProperty("class", "scroll_content")
         self.station_preview_layout = QVBoxLayout(self.station_preview_content)
@@ -587,7 +587,7 @@ class RouteEditorDialog(QDialog):
         lbl_preview = QLabel("駅順序プレビュー")
         lbl_preview.setStyleSheet("font-size: 14px; border: none;")
         self.station_preview_layout.addWidget(lbl_preview)
-        
+
         self.direction_label = QLabel("下り列車の経由順で表示中")
         self.direction_label.setProperty("class", "informational_text")
         self.direction_label.setStyleSheet("padding-top: 10px; padding-bottom: 20px;")
@@ -608,12 +608,12 @@ class RouteEditorDialog(QDialog):
         initial_row = 0
         for i, rid in enumerate(self.project.routes_order):
             route = self.project.routes[rid]
-            item = QListWidgetItem(route.get("route_name", rid))
+            item = QListWidgetItem(self.project.get_localized_text(route.get("route_name"), default=rid))
             item.setData(Qt.UserRole, rid)
             self.route_list_widget.addItem(item)
             if rid == self.initial_route_id:
                 initial_row = i
-        
+
         if self.route_list_widget.count() > 0:
             self.right_stack.setCurrentWidget(self.edit_form_page)
             self.route_list_widget.setCurrentRow(initial_row)
@@ -626,7 +626,7 @@ class RouteEditorDialog(QDialog):
         for i in range(self.route_list_widget.count()):
             item = self.route_list_widget.item(i)
             new_order.append(item.data(Qt.UserRole))
-        
+
         self.project.routes_order = new_order
         if hasattr(self.parent(), "set_modified"):
             self.parent().set_modified(True)
@@ -648,7 +648,7 @@ class RouteEditorDialog(QDialog):
         # シグナルをブロックして更新
         self.route_name_edit.blockSignals(True)
         self.route_id_edit.setText(route_id)
-        self.route_name_edit.setText(route_data.get("route_name", ""))
+        self.route_name_edit.setText(self.project.get_localized_text(route_data.get("route_name")))
         self.route_name_edit.blockSignals(False)
 
         self._populate_segment_list(route_data)
@@ -659,9 +659,9 @@ class RouteEditorDialog(QDialog):
         route_id = self.route_id_edit.text()
         if not route_id or route_id not in self.project.routes:
             return
-        
-        self.project.routes[route_id]["route_name"] = text
-        
+
+        self.project.set_localized_text(self.project.routes[route_id], "route_name", text, lang=self.project.metadata.get("language", "ja"))
+
         # サイドバーのテキストを更新
         selected = self.route_list_widget.selectedItems()
         if selected and selected[0].data(Qt.UserRole) == route_id:
@@ -703,7 +703,7 @@ class RouteEditorDialog(QDialog):
             # 逆向き
             for i in range(idx_start, idx_end - 1, -1): # range(start, stop, step) -> stop is exclusive
                 stations_in_segment.append(line_entry_ids[i])
-        
+
         return stations_in_segment
 
     def _populate_station_preview(self, route_data: dict):
@@ -717,7 +717,7 @@ class RouteEditorDialog(QDialog):
             self.station_preview_layout.removeItem(item)
 
         segments = route_data.get("line_segments", [])
-        
+
         # すべての部分区間の末端駅（始点・終点）を収集 (station_id単位)
         all_endpoint_sids = set()
         for s in segments:
@@ -737,7 +737,7 @@ class RouteEditorDialog(QDialog):
 
             for i, eid in enumerate(stations_in_this_segment):
                 sid = self.project.station_entry_to_station_id.get(eid, eid)
-                station_name = self.project.stations.get(sid, {}).get("station_name", sid)
+                station_name = self.project.get_localized_text(self.project.stations.get(sid, {}).get("station_name"), default=sid)
 
                 # 駅番号を取得して駅名の前に付加
                 ls_item = next((s for s in line_station_entries if (s.get("station_entry_id") == eid or s.get("station_id") == sid)), None)
@@ -748,7 +748,7 @@ class RouteEditorDialog(QDialog):
                     display_name += " <span style='font-size: 12px; color: gray; font-weight: normal;'>(発)</span>"
                 elif eid == end_eid and i == len(stations_in_this_segment) - 1:
                     display_name += " <span style='font-size: 12px; color: gray; font-weight: normal;'>(着)</span>"
-                
+
                 station_line_widget = QWidget()
                 station_line_widget.setFixedHeight(40) # 行の高さを40pxに設定
                 station_line_widget.setProperty("is_preview_station_item", True) # 削除対象を識別
@@ -762,7 +762,7 @@ class RouteEditorDialog(QDialog):
                 station_line_layout.addWidget(color_bar)
 
                 station_label = QLabel(display_name)
-                
+
                 # 駅の表示スタイルを設定
                 station_data = self.project.stations.get(sid, {})
                 if sid in all_endpoint_sids and eid != start_eid and eid != end_eid:
@@ -780,7 +780,7 @@ class RouteEditorDialog(QDialog):
                     # デフォルトのスタイルに戻す
                     station_label.setStyleSheet("")
                     station_label.setFont(QFont()) # 太字を解除
-                
+
                 station_line_layout.addWidget(station_label)
                 station_line_layout.addStretch()
 
@@ -796,7 +796,7 @@ class RouteEditorDialog(QDialog):
         """選択された系統に含まれる路線の部分区間リストを表示する"""
         self.segment_list_widget.clear()
         segments = route_data.get("line_segments") or []
-        
+
         # すべての部分区間の末端駅（始点・終点）を収集 (station_id単位)
         all_endpoint_sids = set()
         for s in segments:
@@ -809,11 +809,11 @@ class RouteEditorDialog(QDialog):
             item_widget = QWidget()
             item_layout = QHBoxLayout(item_widget) # 上下に10pxの余白を設ける
             item_layout.setContentsMargins(0, 10, 0, 10)
-            
+
             # 路線名
             line_id = seg.get("line_id")
             line_color = self.project.lines.get(line_id, {}).get("line_color", "#333333")
-            line_name = self.project.lines.get(line_id, {}).get("line_name", line_id)
+            line_name = self.project.get_localized_text(self.project.lines.get(line_id, {}).get("line_name"), default=line_id)
 
             # 色バー
             color_bar = QLabel()
@@ -825,7 +825,7 @@ class RouteEditorDialog(QDialog):
             line_label.setFixedWidth(140)
             line_label.setAlignment(Qt.AlignCenter)
             item_layout.addWidget(line_label)
-            
+
             # 区間 (始点駅-終点駅)
             start_eid = seg.get("start_station_entry", seg.get("start_station"))
             end_eid = seg.get("end_station_entry", seg.get("end_station"))
@@ -841,18 +841,18 @@ class RouteEditorDialog(QDialog):
                 segment_label.setStyleSheet("color: #cc6600;")
 
                 # 具体的な駅名をツールチップで表示
-                conflicting_names = [self.project.stations.get(sid, {}).get("station_name", sid) for sid in conflicting_sids]
+                conflicting_names = [self.project.get_localized_text(self.project.stations.get(sid, {}).get("station_name"), default=sid) for sid in conflicting_sids]
                 segment_label.setToolTip("途中に含まれる他区間の末端駅:\n" + "\n".join(conflicting_names))
             else:
                 start_sid = self.project.station_entry_to_station_id.get(start_eid, start_eid)
                 end_sid = self.project.station_entry_to_station_id.get(end_eid, end_eid)
-                start_name = self.project.stations.get(start_sid, {}).get("station_name", start_sid)
-                end_name = self.project.stations.get(end_sid, {}).get("station_name", end_sid)
+                start_name = self.project.get_localized_text(self.project.stations.get(start_sid, {}).get("station_name"), default=start_sid)
+                end_name = self.project.get_localized_text(self.project.stations.get(end_sid, {}).get("station_name"), default=end_sid)
                 segment_label = QLabel(f"{start_name} - {end_name}")
 
             segment_label.setAlignment(Qt.AlignCenter)
             item_layout.addWidget(segment_label, stretch=1)
-            
+
             # 操作ボタン
             btn_layout = QHBoxLayout()
             btn_layout.setContentsMargins(0, 0, 0, 0)
@@ -871,7 +871,7 @@ class RouteEditorDialog(QDialog):
             btn_layout.addWidget(btn_split)
             btn_layout.addWidget(btn_delete)
             item_layout.addLayout(btn_layout, stretch=0)
-            
+
             list_item = QListWidgetItem()
             # ドラッグ＆ドロップ後にデータを復元するため、セグメントの辞書データを保持
             list_item.setData(Qt.UserRole, seg)
@@ -926,9 +926,9 @@ class RouteEditorDialog(QDialog):
         for i in range(self.segment_list_widget.count()):
             item = self.segment_list_widget.item(i)
             new_segments.append(item.data(Qt.UserRole))
-        
+
         route_data["line_segments"] = new_segments
-        
+
         # 操作ボタンのクロージャが参照するインデックスを正しく更新するためにリストを再描画
         self._populate_segment_list(route_data)
         self._populate_station_preview(route_data) # プレビューの更新
@@ -946,7 +946,7 @@ class RouteEditorDialog(QDialog):
             # プロジェクトデータに新規運行系統を追加
             self.project.routes[route_id] = {
                 "route_id": route_id,
-                "route_name": route_name,
+                "route_name": {self.project.metadata.get("language", "ja"): route_name} if route_name else {},
                 "line_segments" : [],
                 "inbound_trains" : {},
                 "outbound_trains" : {},
@@ -994,7 +994,7 @@ class RouteEditorDialog(QDialog):
             if not selected: return
             route_id = selected[0].data(Qt.UserRole)
             route_data = self.project.routes.get(route_id)
-            
+
             route_data["line_segments"].append(dialog.get_data())
             self._populate_segment_list(route_data)
             self._populate_station_preview(route_data) # プレビューの更新
@@ -1021,9 +1021,9 @@ class RouteEditorDialog(QDialog):
         selected_items = self.route_list_widget.selectedItems()
         if not selected_items:
             return
-        
+
         route_id = selected_items[0].data(Qt.UserRole)
-        route_name = self.project.routes.get(route_id, {}).get("route_name", route_id)
+        route_name = self.project.get_localized_text(self.project.routes.get(route_id, {}).get("route_name"), default=route_id)
 
         reply = QMessageBox.question(
             self,
@@ -1041,7 +1041,7 @@ class RouteEditorDialog(QDialog):
             self.project.routes_order.remove(route_id)
 
             self._populate_route_list() # リストを再構築して表示を更新
-            
+
             if hasattr(self.parent(), "set_modified"):
                 self.parent().set_modified(True)
 
@@ -1060,11 +1060,11 @@ class RouteEditorDialog(QDialog):
         old_stations = self._get_stations_in_segment(old_line_id, old_start, old_end)
 
         dialog = SelectSegmentDialog(
-            self, self.project, is_add=False, 
+            self, self.project, is_add=False,
             initial_line=old_line_id,
             initial_start=old_start,
             initial_end=old_end,
-            existing_segments=route_data.get("line_segments", []), 
+            existing_segments=route_data.get("line_segments", []),
             editing_segment_index=index
         )
 
@@ -1073,7 +1073,7 @@ class RouteEditorDialog(QDialog):
             if not selected: return
             route_id = selected[0].data(Qt.UserRole)
             route_data = self.project.routes.get(route_id)
-            
+
             new_data = dialog.get_data()
             new_line_id = new_data["line_id"]
             new_start = new_data["start_station_entry"]
@@ -1086,7 +1086,7 @@ class RouteEditorDialog(QDialog):
 
             for train_key in ["inbound_trains", "outbound_trains"]:
                 is_inbound = (train_key == "inbound_trains")
-                
+
                 # 期待されるシーケンスと、編集対象区間のインデックス範囲を取得
                 route_stations = self._get_expected_route_sequence(segments, is_inbound)
                 r_start_idx, r_end_idx = self._get_segment_range_in_sequence(segments, index, is_inbound)
@@ -1094,11 +1094,11 @@ class RouteEditorDialog(QDialog):
                 # 走行方向に応じた新しい区間の末端（起点・終点）を特定
                 seg_start = new_end if is_inbound else new_start
                 seg_end = new_start if is_inbound else new_end
-                
+
                 for train in route_data.get(train_key, {}).values():
                     stops = train.get("stops", [])
                     new_stops = []
-                    
+
                     r_ptr = 0
                     for stop in stops:
                         matched_r_idx = -1
@@ -1116,13 +1116,13 @@ class RouteEditorDialog(QDialog):
                             # 1. 除外されたかどうかの判定 (路線変更 or 駅削除)
                             if old_line_id != new_line_id or stop_eid not in new_stations:
                                 continue # 削除（リストに追加しない）
-                            
+
                             # 2. 新しい区間の末端に対するNone設定の適用
                             if stop_eid == seg_start:
                                 stop["arrival_time"] = None
                             if stop_eid == seg_end:
                                 stop["departure_time"] = None
-                        
+
                         new_stops.append(stop)
                     train["stops"] = new_stops
 
@@ -1137,11 +1137,11 @@ class RouteEditorDialog(QDialog):
         line_id = segment_data.get("line_id")
         start_eid = segment_data.get("start_station_entry", segment_data.get("start_station"))
         end_eid = segment_data.get("end_station_entry", segment_data.get("end_station"))
-        
+
         line_data = self.project.lines.get(line_id, {})
         station_entries = line_data.get("station_entries", [])
         entry_ids = [s.get("station_entry_id", s.get("station_id")) for s in station_entries]
-        
+
         try:
             if start_eid in entry_ids:
                 idx_start = entry_ids.index(start_eid)
@@ -1161,11 +1161,11 @@ class RouteEditorDialog(QDialog):
         if abs(idx_start - idx_end) < 2:
             QMessageBox.information(self, "情報", "この区間はこれ以上分割できません")
             return
-            
+
         dialog = SplitSegmentDialog(self, self.project, line_id, start_eid, end_eid)
         if dialog.exec() == QDialog.Accepted:
             split_eid = dialog.get_selected_station_entry_id()
-            
+
             selected = self.route_list_widget.selectedItems()
             if not selected: return
             route_id = selected[0].data(Qt.UserRole)
@@ -1184,7 +1184,7 @@ class RouteEditorDialog(QDialog):
 
             for train_key in ["inbound_trains", "outbound_trains"]:
                 is_inbound = (train_key == "inbound_trains")
-                
+
                 # 期待されるシーケンスと、分割駅が属するセグメントの開始位置を取得
                 route_stations = self._get_expected_route_sequence(segments, is_inbound)
                 r_start_idx, _ = self._get_segment_range_in_sequence(segments, index, is_inbound)
@@ -1230,25 +1230,25 @@ class RouteEditorDialog(QDialog):
 
                     if split_idx != -1:
                         orig_stop = stops[split_idx]
-                        
+
                         # 進行方向における前段区間の「終点」としてのデータ（発時刻をNoneに設定）
                         stop_terminal = orig_stop.copy()
                         stop_terminal["departure_time"] = None
                         stop_terminal["segment_id"] = first_seg_id
-                        
+
                         # 進行方向における後段区間の「起点」としてのデータ（着時刻をNoneに設定）
                         stop_origin = orig_stop.copy()
                         stop_origin["arrival_time"] = None
                         stop_origin["segment_id"] = second_seg_id
-                        
+
                         # 1つの停車駅データを、境界を跨ぐ2つのデータに分割して挿入
                         stops[split_idx : split_idx+1] = [stop_terminal, stop_origin]
-            
+
             # 分割処理：元の要素を削除し、新しい2つの区間を挿入
             route_data["line_segments"].pop(index)
             route_data["line_segments"].insert(index, {"segment_id": seg1_id, "line_id": line_id, "start_station_entry": start_eid, "end_station_entry": split_eid})
             route_data["line_segments"].insert(index + 1, {"segment_id": seg2_id, "line_id": line_id, "start_station_entry": split_eid, "end_station_entry": end_eid})
-            
+
             self._populate_segment_list(route_data)
             self._populate_station_preview(route_data) # プレビューの更新
             if hasattr(self.parent(), "set_modified"):
@@ -1269,8 +1269,8 @@ class RouteEditorDialog(QDialog):
 
             start_sid = self.project.station_entry_to_station_id.get(start_eid, start_eid)
             end_sid = self.project.station_entry_to_station_id.get(end_eid, end_eid)
-            start_name = self.project.stations.get(start_sid, {}).get("station_name", start_sid)
-            end_name = self.project.stations.get(end_sid, {}).get("station_name", end_sid)
+            start_name = self.project.get_localized_text(self.project.stations.get(start_sid, {}).get("station_name"), default=start_sid)
+            end_name = self.project.get_localized_text(self.project.stations.get(end_sid, {}).get("station_name"), default=end_sid)
             reply = QMessageBox.question(
                 self,
                 "部分区間の削除",
@@ -1286,7 +1286,7 @@ class RouteEditorDialog(QDialog):
 
             for train_key in ["inbound_trains", "outbound_trains"]:
                 is_inbound = (train_key == "inbound_trains")
-                
+
                 # 期待されるシーケンスと、削除対象区間のインデックス範囲を取得
                 route_stations = self._get_expected_route_sequence(segments, is_inbound)
                 r_start_idx, r_end_idx = self._get_segment_range_in_sequence(segments, index, is_inbound)

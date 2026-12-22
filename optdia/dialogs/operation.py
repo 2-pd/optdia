@@ -139,7 +139,7 @@ class VehicleOperationEditorDialog(QDialog):
         self._is_updating_time = False
 
         diagram = self.project.diagrams.get(diagram_id, {})
-        diagram_name = diagram.get("diagram_name", "")
+        diagram_name = self.project.get_localized_text(diagram.get("diagram_name"))
         title = f"{diagram_name}の車両運用情報" if diagram_name else "車両運用情報"
         self.setWindowTitle(title)
         self.resize(960, 640)
@@ -155,10 +155,10 @@ class VehicleOperationEditorDialog(QDialog):
         left_layout = QVBoxLayout(left_panel)
         left_layout.setContentsMargins(10, 10, 10, 10)
         left_layout.setSpacing(5)
-        
+
         group_label = QLabel("<b>運用グループ</b>")
         left_layout.addWidget(group_label)
-        
+
         self.group_list = OperationGroupListWidget(self)
         self.group_list.setDragDropMode(QListWidget.DragDrop)
         self.group_list.setDefaultDropAction(Qt.MoveAction)
@@ -167,7 +167,7 @@ class VehicleOperationEditorDialog(QDialog):
         self.group_list.itemSelectionChanged.connect(self._on_group_selected)
         self.group_list.setStyleSheet("QListWidget::item { height: 32px; }")
         left_layout.addWidget(self.group_list)
-        
+
         diagram = self.project.diagrams.get(diagram_id, {})
         operation_groups = diagram.get("operation_groups", {})
         operation_groups_order = diagram.get("operation_groups_order", [])
@@ -182,9 +182,9 @@ class VehicleOperationEditorDialog(QDialog):
         initial_row = 0
         for idx, og_id in enumerate(operation_groups_order):
             og = operation_groups[og_id]
-            item = QListWidgetItem(og.get("operation_group_name", ""))
+            item = QListWidgetItem(self.project.get_localized_text(og.get("operation_group_name")))
             item.setData(Qt.UserRole, og_id)
-            item.setBackground(QColor(og.get("main_color", "#ffffff")))
+            item.setBackground(QColor(og.get("background_color", "#ffffff")))
             self.group_list.addItem(item)
             if initial_group_id and og_id == initial_group_id:
                 initial_row = idx
@@ -200,12 +200,12 @@ class VehicleOperationEditorDialog(QDialog):
         drag_info_label.setWordWrap(True)
         drag_info_label.setProperty("class", "informational_text")
         left_layout.addWidget(drag_info_label)
-            
+
         main_layout.addWidget(left_panel, stretch=1)
 
         # 右側のスタックドウィジェット
         self.stacked_widget = QStackedWidget()
-        
+
         # 1. 運用グループが登録されているときに表示するタブウィジェット
         self.tab_widget = QTabWidget()
         self.tab_operation = QWidget()
@@ -278,7 +278,7 @@ class VehicleOperationEditorDialog(QDialog):
         # 充当可能な編成両数
         allow_car_layout = QHBoxLayout()
         allow_car_layout.addWidget(QLabel("充当可能な編成両数:"))
-        
+
         allow_car_layout.addWidget(QLabel("最小:"))
         self.op_min_car_count_spin = QSpinBox()
         self.op_min_car_count_spin.setFixedWidth(100)
@@ -475,8 +475,8 @@ class VehicleOperationEditorDialog(QDialog):
         # 新しい運用グループを追加
         new_group = {
             "operation_group_id": new_id,
-            "operation_group_name": "新しい運用グループ",
-            "main_color": "#ffffff",
+            "operation_group_name": {"ja": "新しい運用グループ"},
+            "background_color": "#ffffff",
             "operation_group_code": None,
             "operations": []
         }
@@ -486,7 +486,7 @@ class VehicleOperationEditorDialog(QDialog):
         # リストウィジェットに項目を追加
         item = QListWidgetItem("新しい運用グループ")
         item.setData(Qt.UserRole, new_id)
-        item.setBackground(QColor(new_group.get("main_color", "#ffffff")))
+        item.setBackground(QColor(new_group.get("background_color", "#ffffff")))
         self.group_list.addItem(item)
 
         # 表示の切り替えと選択
@@ -517,10 +517,10 @@ class VehicleOperationEditorDialog(QDialog):
             return
 
         self.group_name_edit.blockSignals(True)
-        self.group_name_edit.setText(og.get("operation_group_name", ""))
+        self.group_name_edit.setText(self.project.get_localized_text(og.get("operation_group_name")))
         self.group_name_edit.blockSignals(False)
 
-        main_color = og.get("main_color", "#ffffff")
+        main_color = og.get("background_color", "#ffffff")
         self.group_color_picker.set_color(main_color)
 
         self.group_code_edit.blockSignals(True)
@@ -570,24 +570,24 @@ class VehicleOperationEditorDialog(QDialog):
         self.op_min_car_count_spin.setValue(op.get("min_car_count", 0))
         self.op_max_car_count_spin.setValue(op.get("max_car_count", 0))
 
-        main_color = op.get("main_color", "#ffffff")
+        main_color = op.get("background_color", "#ffffff")
         self.op_color_picker.set_color(main_color)
 
-        self.start_location_edit.setText(op.get("start_location", ""))
-        self.start_track_edit.setText(op.get("start_track") or "")
-        
+        self.start_location_edit.setText(self.project.get_localized_text(op.get("start_location")))
+        self.start_track_edit.setText(self.project.get_localized_text(op.get("start_track")))
+
         sh, sm = self._parse_time(op.get("start_time"))
         self.start_hour_spin.setValue(sh)
         self.start_min_spin.setValue(sm)
 
-        self.end_location_edit.setText(op.get("end_location", ""))
-        self.end_track_edit.setText(op.get("end_track") or "")
+        self.end_location_edit.setText(self.project.get_localized_text(op.get("end_location")))
+        self.end_track_edit.setText(self.project.get_localized_text(op.get("end_track")))
 
         eh, em = self._parse_time(op.get("end_time"))
         self.end_hour_spin.setValue(eh)
         self.end_min_spin.setValue(em)
 
-        self.op_note_edit.setPlainText(op.get("note", ""))
+        self.op_note_edit.setPlainText(self.project.get_localized_text(op.get("note")))
 
         self._block_op_signals(False)
 
@@ -706,19 +706,19 @@ class VehicleOperationEditorDialog(QDialog):
         op_id, op = self._get_current_op()
         if not op:
             return
-        op["main_color"] = new_color_hex
+        op["background_color"] = new_color_hex
         self._set_modified()
 
     def _on_start_location_changed(self, text: str):
         op_id, op = self._get_current_op()
         if op:
-            op["start_location"] = text
+            self.project.set_localized_text(op, "start_location", text, lang=self.project.metadata.get("language", "ja"))
             self._set_modified()
 
     def _on_start_track_changed(self, text: str):
         op_id, op = self._get_current_op()
         if op:
-            op["start_track"] = text if text else None
+            self.project.set_localized_text(op, "start_track", text if text else None, lang=self.project.metadata.get("language", "ja"), allow_none=True)
             self._set_modified()
 
     def _on_start_hour_changed(self, val: int):
@@ -775,13 +775,13 @@ class VehicleOperationEditorDialog(QDialog):
     def _on_end_location_changed(self, text: str):
         op_id, op = self._get_current_op()
         if op:
-            op["end_location"] = text
+            self.project.set_localized_text(op, "end_location", text, lang=self.project.metadata.get("language", "ja"))
             self._set_modified()
 
     def _on_end_track_changed(self, text: str):
         op_id, op = self._get_current_op()
         if op:
-            op["end_track"] = text if text else None
+            self.project.set_localized_text(op, "end_track", text if text else None, lang=self.project.metadata.get("language", "ja"), allow_none=True)
             self._set_modified()
 
     def _on_end_hour_changed(self, val: int):
@@ -884,11 +884,11 @@ class VehicleOperationEditorDialog(QDialog):
                         first_stop = stops[0] if stops else None
                         last_stop = stops[-1] if stops else None
                         first_station_id = (
-                            first_stop.get("station_id") or 
+                            first_stop.get("station_id") or
                             getattr(self.project, "station_entry_to_station_id", {}).get(first_stop.get("station_entry_id"))
                         ) if first_stop else None
                         last_station_id = (
-                            last_stop.get("station_id") or 
+                            last_stop.get("station_id") or
                             getattr(self.project, "station_entry_to_station_id", {}).get(last_stop.get("station_entry_id"))
                         ) if last_stop else None
 
@@ -921,7 +921,7 @@ class VehicleOperationEditorDialog(QDialog):
         first_st_id = first_train.get("first_station_id")
         if first_st_id and self.project:
             st = self.project.stations.get(first_st_id, {})
-            st_name = st.get("station_name", "")
+            st_name = self.project.get_localized_text(st.get("station_name"))
             if st_name:
                 self.start_location_edit.setText(st_name)
 
@@ -943,14 +943,14 @@ class VehicleOperationEditorDialog(QDialog):
         last_st_id = last_train.get("last_station_id")
         if last_st_id and self.project:
             st = self.project.stations.get(last_st_id, {})
-            st_name = st.get("station_name", "")
+            st_name = self.project.get_localized_text(st.get("station_name"))
             if st_name:
                 self.end_location_edit.setText(st_name)
 
     def _on_op_note_changed(self):
         op_id, op = self._get_current_op()
         if op:
-            op["note"] = self.op_note_edit.toPlainText()
+            self.project.set_localized_text(op, "note", self.op_note_edit.toPlainText(), lang=self.project.metadata.get("language", "ja"))
             self._set_modified()
 
     def _set_modified(self):
@@ -980,14 +980,14 @@ class VehicleOperationEditorDialog(QDialog):
             "car_count": 0,
             "min_car_count": 0,
             "max_car_count": 0,
-            "main_color": "#ffffff",
-            "start_location": "",
+            "background_color": "#ffffff",
+            "start_location": {},
             "start_track": None,
             "start_time": None,
-            "end_location": "",
+            "end_location": {},
             "end_track": None,
             "end_time": None,
-            "note": "",
+            "note": {},
             "temporary_stabling_events": [],
             "shunting_operations": []
         }
@@ -1033,7 +1033,7 @@ class VehicleOperationEditorDialog(QDialog):
         if not og:
             return
 
-        og["operation_group_name"] = text
+        self.project.set_localized_text(og, "operation_group_name", text, lang=self.project.metadata.get("language", "ja"))
         selected_items[0].setText(text)
 
         if hasattr(self.parent(), "set_modified"):
@@ -1050,7 +1050,7 @@ class VehicleOperationEditorDialog(QDialog):
         if not og:
             return
 
-        og["main_color"] = new_color_hex
+        og["background_color"] = new_color_hex
         selected_items[0].setBackground(QColor(new_color_hex))
 
         if hasattr(self.parent(), "set_modified"):
@@ -1077,7 +1077,7 @@ class VehicleOperationEditorDialog(QDialog):
         for i in range(self.group_list.count()):
             item = self.group_list.item(i)
             new_order.append(item.data(Qt.UserRole))
-        
+
         diagram = self.project.diagrams.get(self.diagram_id, {})
         diagram["operation_groups_order"] = new_order
         if hasattr(self.parent(), "set_modified"):
@@ -1198,7 +1198,7 @@ class VehicleOperationEditorDialog(QDialog):
         if not og:
             return
 
-        og_name = og.get("operation_group_name", "")
+        og_name = self.project.get_localized_text(og.get("operation_group_name"))
         op_ids_in_group = list(og.get("operations", []))
 
         reply = QMessageBox.question(

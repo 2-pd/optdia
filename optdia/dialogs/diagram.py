@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QScrollArea, QCalendarWidget, QDateEdit, QComboBox,
     QGridLayout, QFrame, QTableView, QMenu
 )
-from core.project import OptDiaProject
+from core.project import OptDiaProject, id_to_en_name
 from common.gui_utils import create_color_square_pixmap
 from common.widgets import ColorPickerWidget, AccordionWidget
 
@@ -254,7 +254,7 @@ class DuplicateDiagramDialog(QDialog):
 
         source_diag = project.diagrams.get(source_diagram_id, {})
         default_id = source_diagram_id + "_copy"
-        default_name = source_diag.get("diagram_name", "") + "のコピー"
+        default_name = self.project.get_localized_text(source_diag.get("diagram_name")) + "のコピー"
 
         layout = QVBoxLayout(self)
 
@@ -513,7 +513,7 @@ class CalendarPeriodAccordion(AccordionWidget):
 
         # 開始日クリアボタン
         self.clear_start_button = QPushButton("クリア")
-        self.clear_start_button.setProperty("class", "borderless_button")
+        self.clear_start_button.setProperty("class", "text_button")
         self.clear_start_button.setStyleSheet("font-size: 12px;")
         self.clear_start_button.clicked.connect(self._on_clear_start_date)
         period_row.addWidget(self.clear_start_button)
@@ -532,7 +532,7 @@ class CalendarPeriodAccordion(AccordionWidget):
 
         # 終了日クリアボタン
         self.clear_end_button = QPushButton("クリア")
-        self.clear_end_button.setProperty("class", "borderless_button")
+        self.clear_end_button.setProperty("class", "text_button")
         self.clear_end_button.setStyleSheet("font-size: 12px;")
         self.clear_end_button.clicked.connect(self._on_clear_end_date)
         period_row.addWidget(self.clear_end_button)
@@ -578,7 +578,7 @@ class CalendarPeriodAccordion(AccordionWidget):
         selected_idx = 0
         for i, did in enumerate(self.dialog.project.diagrams_order):
             diag = self.dialog.project.diagrams.get(did, {})
-            name = diag.get("diagram_name", did)
+            name = self.dialog.project.get_localized_text(diag.get("diagram_name"), default=did)
             combo.addItem(name, did)
             if did == current_diag_id:
                 selected_idx = i + 1
@@ -840,7 +840,7 @@ class DiagramEditorDialog(QDialog):
         self.period_area_label = QLabel("曜日別の所定ダイヤ:")
         self.period_area_label.setStyleSheet("font-size: 14px;")
         self.calendar_vlayout.addWidget(self.period_area_label)
-        
+
         self.period_area_widget = QWidget()
         self.period_area_layout = QVBoxLayout(self.period_area_widget)
         self.period_area_layout.setContentsMargins(0, 0, 0, 0)
@@ -898,7 +898,7 @@ class DiagramEditorDialog(QDialog):
         initial_row = 0
         for i, did in enumerate(self.project.diagrams_order):
             diag = self.project.diagrams[did]
-            item = QListWidgetItem(diag.get("diagram_name", did))
+            item = QListWidgetItem(self.project.get_localized_text(diag.get("diagram_name"), default=did))
             item.setData(Qt.UserRole, did)
             bg_color = diag.get("background_color", "#cccccc")
             item.setBackground(QColor(bg_color))
@@ -949,8 +949,9 @@ class DiagramEditorDialog(QDialog):
         self.background_color_picker.blockSignals(True)
 
         self.diagram_id_display.setText(diagram_id)
-        self.diagram_name_edit.setText(diagram_data.get("diagram_name", ""))
-        self.diagram_initial_edit.setText(diagram_data.get("diagram_initial", ""))
+        lang = self.project.metadata.get("language", "ja")
+        self.diagram_name_edit.setText(self.project.get_localized_text(diagram_data.get("diagram_name"), lang))
+        self.diagram_initial_edit.setText(self.project.get_localized_text(diagram_data.get("diagram_short_name")))
 
         current_color = diagram_data.get("background_color", "#cccccc")
         self.background_color_picker.set_color(current_color)
@@ -969,7 +970,8 @@ class DiagramEditorDialog(QDialog):
         if not diagram_data:
             return
 
-        diagram_data["diagram_name"] = text
+        lang = self.project.metadata.get("language", "ja")
+        self.project.set_localized_text(diagram_data, "diagram_name", text, lang=lang)
         selected_items[0].setText(text)
 
         if hasattr(self.parent(), "set_modified"):
@@ -986,7 +988,7 @@ class DiagramEditorDialog(QDialog):
         if not diagram_data:
             return
 
-        diagram_data["diagram_initial"] = text
+        self.project.set_localized_text(diagram_data, "diagram_short_name", text, lang=self.project.metadata.get("language", "ja"))
         if hasattr(self.parent(), "set_modified"):
             self.parent().set_modified(True)
 
@@ -1022,15 +1024,18 @@ class DiagramEditorDialog(QDialog):
             diagram_initial = dialog.initial_edit.text().strip()
 
             # プロジェクトデータに新規運転ダイヤを追加
+            lang = self.project.metadata.get("language", "ja")
             self.project.diagrams[diagram_id] = {
                 "diagram_id": diagram_id,
-                "diagram_name": diagram_name,
-                "diagram_initial": diagram_initial,
+                "diagram_name": {lang: diagram_name} if diagram_name else {},
+                "diagram_short_name": {lang: diagram_initial} if diagram_initial else {},
                 "background_color": "#cccccc", # デフォルトの背景色
                 "operations": {},
                 "operation_groups": {},
                 "operation_groups_order": []
             }
+            if "en" not in self.project.diagrams[diagram_id]["diagram_name"]:
+                self.project.diagrams[diagram_id]["diagram_name"]["en"] = id_to_en_name(diagram_id)
             self.project.diagrams_order.append(diagram_id)
 
             # 各運行系統に新しいダイヤ用の列車データ枠を作成
@@ -1093,9 +1098,12 @@ class DiagramEditorDialog(QDialog):
         # ダイヤ本体のディープコピー
         source_diag = self.project.diagrams.get(source_diagram_id, {})
         new_diag = copy.deepcopy(source_diag)
+        lang = self.project.metadata.get("language", "ja")
         new_diag["diagram_id"] = new_diagram_id
-        new_diag["diagram_name"] = new_diagram_name
-        new_diag["diagram_initial"] = new_diagram_initial
+        self.project.set_localized_text(new_diag, "diagram_name", new_diagram_name, lang=lang)
+        if lang != "en":
+            self.project.set_localized_text(new_diag, "diagram_name", id_to_en_name(new_diagram_id), lang="en")
+        self.project.set_localized_text(new_diag, "diagram_short_name", new_diagram_initial, lang=lang)
 
         self.project.diagrams[new_diagram_id] = new_diag
         self.project.diagrams_order.append(new_diagram_id)
@@ -1168,7 +1176,7 @@ class DiagramEditorDialog(QDialog):
             return
 
         diagram_id = selected_items[0].data(Qt.UserRole)
-        diagram_name = self.project.diagrams.get(diagram_id, {}).get("diagram_name", diagram_id)
+        diagram_name = self.project.get_localized_text(self.project.diagrams.get(diagram_id, {}).get("diagram_name"), default=diagram_id)
 
         reply = QMessageBox.question(
             self,
@@ -1218,7 +1226,7 @@ class DiagramEditorDialog(QDialog):
         selected_idx = 0
         for i, did in enumerate(self.project.diagrams_order):
             diag = self.project.diagrams.get(did, {})
-            name = diag.get("diagram_name", did)
+            name = self.project.get_localized_text(diag.get("diagram_name"), default=did)
             self.cal_diag_combo.addItem(name, did)
             if did == current_data:
                 selected_idx = i + 1
@@ -1271,7 +1279,7 @@ class DiagramEditorDialog(QDialog):
         else:
             did = unique_default_diags[0]
             if did and did in self.project.diagrams:
-                name = self.project.diagrams[did].get("diagram_name", did)
+                name = self.project.get_localized_text(self.project.diagrams[did].get("diagram_name"), default=did)
                 self.cal_default_diag_label.setText(name)
             elif did:
                 self.cal_default_diag_label.setText(did)

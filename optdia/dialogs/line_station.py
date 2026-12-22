@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
     QRadioButton, QComboBox, QGroupBox, QFormLayout, QSpinBox, QDoubleSpinBox, QWidget, QTabWidget,
     QFileDialog, QScrollArea, QMenu
 )
-from core.project import OptDiaProject, SchemaVersionError, generate_random_id, load_project
+from core.project import OptDiaProject, SchemaVersionError, generate_random_id, load_project, id_to_en_name
 from common.gui_utils import HtmlDelegate, create_color_square_pixmap
 from common.widgets import ColorPickerWidget, HelpLabel
 from dialogs.agency import AgencyEditorDialog
@@ -167,7 +167,7 @@ class AddLineDialog(QDialog):
 
         for line_id in self._imported_project.lines_order:
             line_data = self._imported_project.lines[line_id]
-            line_name = line_data.get("line_name", line_id)
+            line_name = self.project.get_localized_text(line_data.get("line_name"), default=line_id)
 
             cb = QCheckBox()
             if line_id in existing_line_ids:
@@ -334,7 +334,7 @@ class AddStationDialog(QDialog):
 
         # 既存駅ページ用のデータ投入
         for line_id in self.project.lines_order:
-            line_name = self.project.lines[line_id].get("line_name", line_id)
+            line_name = self.project.get_localized_text(self.project.lines[line_id].get("line_name"), default=line_id)
             self.line_combo.addItem(line_name, line_id)
 
         self.line_combo.currentIndexChanged.connect(self._on_line_combo_changed)
@@ -493,7 +493,7 @@ class AddStationDialog(QDialog):
         for station_item in line_data.get("station_entries", []):
             sid = station_item.get("station_id")
             s_data = self.project.stations.get(sid)
-            name = s_data.get("station_name", sid) if s_data else sid
+            name = self.project.get_localized_text(s_data.get("station_name"), default=sid) if s_data else sid
             self.station_combo.addItem(name, sid)
 
     def _on_add_clicked(self):
@@ -1315,7 +1315,7 @@ class LineStationEditorDialog(QDialog):
         for line_id in self.project.lines_order:
             line = self.project.lines[line_id]
             symbol = line.get("line_symbol") or ""
-            name = line.get("line_name", "")
+            name = self.project.get_localized_text(line.get("line_name"))
             color = line.get("line_color", "#333333")
             # 記号部分を路線の色で着色するHTML
             display_text = f"<b style='color: {color};'>[{symbol}]</b> {name}" if symbol else name
@@ -1389,7 +1389,7 @@ class LineStationEditorDialog(QDialog):
 
         self._set_line_editing_enabled(True)
         self.line_id_display.setText(self.current_selected_line_id)
-        line_name = self.current_selected_line_data.get("line_name", "")
+        line_name = self.project.get_localized_text(self.current_selected_line_data.get("line_name"))
         self.line_name_edit.setText(line_name)
         self.line_station_group.setTitle(f"{line_name}に関連する駅情報")
         self._update_station_list_label(line_name)
@@ -1426,7 +1426,7 @@ class LineStationEditorDialog(QDialog):
         line_id = self.line_id_display.text()
         line_data = self.project.lines.get(line_id)
         if line_data:
-            line_data["line_name"] = text
+            self.project.set_localized_text(line_data, "line_name", text, lang=self.project.metadata.get("language", "ja"))
             self.line_station_group.setTitle(f"{text}に関連する駅情報")
             self._update_station_list_label(text)
             if hasattr(self.parent(), "set_modified"):
@@ -1435,7 +1435,7 @@ class LineStationEditorDialog(QDialog):
             selected_items = self.line_list_widget.selectedItems()
             if selected_items and selected_items[0].data(Qt.UserRole) == line_id:
                 symbol = line_data.get("line_symbol") or ""
-                name = line_data.get("line_name", "")
+                name = self.project.get_localized_text(line_data.get("line_name"))
                 color = line_data.get("line_color", "#333333")
                 display_text = f"<b style='color: {color};'>[{symbol}]</b> {name}" if symbol else name
                 selected_items[0].setText(display_text)
@@ -1461,7 +1461,7 @@ class LineStationEditorDialog(QDialog):
             selected_items = self.line_list_widget.selectedItems()
             if selected_items and selected_items[0].data(Qt.UserRole) == line_id:
                 symbol = line_data.get("line_symbol") or ""
-                name = line_data.get("line_name", "")
+                name = self.project.get_localized_text(line_data.get("line_name"))
                 color = line_data.get("line_color", "#333333")
                 display_text = f"<b style='color: {color};'>[{symbol}]</b> {name}" if symbol else name
                 selected_items[0].setText(display_text)
@@ -1494,7 +1494,7 @@ class LineStationEditorDialog(QDialog):
             selected_items = self.line_list_widget.selectedItems()
             if selected_items:
                 symbol = self.current_selected_line_data.get("line_symbol") or ""
-                name = self.current_selected_line_data.get("line_name", "")
+                name = self.project.get_localized_text(self.current_selected_line_data.get("line_name"))
                 display_text = f"<b style='color: {new_color_hex};'>[{symbol}]</b> {name}" if symbol else name
                 selected_items[0].setText(display_text)
 
@@ -1513,7 +1513,7 @@ class LineStationEditorDialog(QDialog):
                 # プロジェクトデータに新規路線を追加
                 self.project.lines[line_id] = {
                     "line_id": line_id,
-                    "line_name": line_name,
+                    "line_name": {self.project.metadata.get("language", "ja"): line_name} if line_name else {},
                     "line_type": "rail",
                     "line_color": "#333333",
                     "line_symbol": None,
@@ -1522,6 +1522,8 @@ class LineStationEditorDialog(QDialog):
                     "station_entries": [],
                     "agency_ids": []
                 }
+                if "en" not in self.project.lines[line_id]["line_name"]:
+                    self.project.lines[line_id]["line_name"]["en"] = id_to_en_name(line_id)
                 self.project.lines_order.append(line_id)
             else:
                 # インポートモード
@@ -1691,8 +1693,8 @@ class LineStationEditorDialog(QDialog):
         self.latitude_spin.blockSignals(True)
         self.longitude_spin.blockSignals(True)
 
-        self.station_name_edit.setText(station_data.get("station_name", ""))
-        self.station_kana_edit.setText(station_data.get("station_name_kana", ""))
+        self.station_name_edit.setText(self.project.get_localized_text(station_data.get("station_name")))
+        self.station_kana_edit.setText(self.project.get_localized_text(station_data.get("station_name"), lang="ja-Hira", default=""))
         self.station_number_edit.setText(line_station_item.get("station_number") or "")
         km = line_station_item.get("operating_kilometers")
         self.operating_kilometers_spin.setValue(km if km is not None else -0.1)
@@ -1717,7 +1719,7 @@ class LineStationEditorDialog(QDialog):
         for tid in tracks_order:
             t_data = tracks.get(tid)
             if t_data:
-                t_name = t_data.get("track_name") or tid
+                t_name = self.project.get_localized_text(t_data.get("track_name"), default=tid)
                 self.inbound_track_combo.addItem(t_name, tid)
                 self.outbound_track_combo.addItem(t_name, tid)
 
@@ -1730,7 +1732,7 @@ class LineStationEditorDialog(QDialog):
         self.inbound_track_combo.blockSignals(False)
         self.outbound_track_combo.blockSignals(False)
 
-        self.station_initial_edit.setText(station_data.get("station_initial", "") or "")
+        self.station_initial_edit.setText(self.project.get_localized_text(station_data.get("station_short_name")))
         self.station_code_edit.setText(station_data.get("station_code", "") or "")
         self.is_major_station_checkbox.setChecked(station_data.get("is_major_station", False))
         self.is_signal_station_checkbox.setChecked(station_data.get("is_signal_station", False))
@@ -1772,11 +1774,14 @@ class LineStationEditorDialog(QDialog):
         station_data = self.project.stations.get(station_id)
         if not station_data: return
 
-        station_data["station_name"] = self.station_name_edit.text()
-        station_data["station_name_kana"] = self.station_kana_edit.text()
+        self.project.set_localized_text(station_data, "station_name", self.station_name_edit.text(), lang=self.project.metadata.get("language", "ja"))
+        self.project.set_localized_text(station_data, "station_name", self.station_kana_edit.text(), lang="ja-Hira")
 
         initial_text = self.station_initial_edit.text().strip()
-        station_data["station_initial"] = initial_text if initial_text else None
+        if initial_text:
+            self.project.set_localized_text(station_data, "station_short_name", initial_text, lang=self.project.metadata.get("language", "ja"))
+        else:
+            station_data["station_short_name"] = None
         code_text = self.station_code_edit.text().strip()
         station_data["station_code"] = code_text if code_text else None
         station_data["is_major_station"] = self.is_major_station_checkbox.isChecked()
@@ -1832,7 +1837,7 @@ class LineStationEditorDialog(QDialog):
         if not selected_items or not self.current_selected_line_data: return
         station_entry_id = selected_items[0].data(Qt.UserRole)
 
-        line_station_item = next((s for s in self.current_selected_line_data.get("station_entries", []) 
+        line_station_item = next((s for s in self.current_selected_line_data.get("station_entries", [])
                                   if s.get("station_entry_id") == station_entry_id), None)
         if not line_station_item: return
 
@@ -1861,14 +1866,14 @@ class LineStationEditorDialog(QDialog):
         for tid in tracks_order:
             track = tracks.get(tid)
             if track:
-                track_name = track.get("track_name", "") or tid
-                short_name = track.get("track_short_name", "")
+                track_name = self.project.get_localized_text(track.get("track_name"), default=tid)
+                short_name = self.project.get_localized_text(track.get("track_short_name"))
                 display_name = f"{track_name} ({short_name})" if short_name else track_name
                 item = QListWidgetItem(display_name)
                 item.setData(Qt.UserRole, tid)
                 # available_for_passengers が False の発着番線は灰色文字で表示
                 if not track.get("available_for_passengers", True):
-                    item.setForeground(Qt.gray)
+                    item.setForeground(QColor("#999999"))
                 self.track_list_widget.addItem(item)
 
     def _on_add_track(self):
@@ -1891,10 +1896,14 @@ class LineStationEditorDialog(QDialog):
 
             station_data["tracks"][track_id] = {
                 "track_id": track_id,
-                "track_name": track_name,
-                "track_short_name": track_short_name,
+                "track_name": {self.project.metadata.get("language", "ja"): track_name} if track_name else {},
+                "track_short_name": {self.project.metadata.get("language", "ja"): track_short_name} if track_short_name else {},
                 "available_for_passengers": dialog.available_for_passengers_checkbox.isChecked()
             }
+            if "en" not in station_data["tracks"][track_id]["track_name"]:
+                station_data["tracks"][track_id]["track_name"]["en"] = id_to_en_name(track_id)
+            if "en" not in station_data["tracks"][track_id]["track_short_name"]:
+                station_data["tracks"][track_id]["track_short_name"]["en"] = id_to_en_name(track_id)
             station_data["tracks_order"].append(track_id)
 
             self._populate_track_list(station_data)
@@ -1918,13 +1927,13 @@ class LineStationEditorDialog(QDialog):
         if not track_data:
             return
 
-        dialog = EditTrackDialog(self, track_id, 
-                                 track_data.get("track_name", ""), 
-                                 track_data.get("track_short_name", ""),
+        dialog = EditTrackDialog(self, track_id,
+                                 self.project.get_localized_text(track_data.get("track_name")),
+                                 self.project.get_localized_text(track_data.get("track_short_name")),
                                  track_data.get("available_for_passengers", True))
         if dialog.exec() == QDialog.Accepted:
-            track_data["track_name"] = dialog.number_edit.text().strip()
-            track_data["track_short_name"] = dialog.short_number_edit.text().strip()
+            self.project.set_localized_text(track_data, "track_name", dialog.number_edit.text().strip(), lang=self.project.metadata.get("language", "ja"))
+            self.project.set_localized_text(track_data, "track_short_name", dialog.short_number_edit.text().strip(), lang=self.project.metadata.get("language", "ja"))
             track_data["available_for_passengers"] = dialog.available_for_passengers_checkbox.isChecked()
 
             self._populate_track_list(station_data)
@@ -2027,7 +2036,7 @@ class LineStationEditorDialog(QDialog):
         if not line_data:
             return
 
-        line_name = line_data.get("line_name", line_id)
+        line_name = self.project.get_localized_text(line_data.get("line_name"), default=line_id)
         station_entries = line_data.get("station_entries", [])
         n = len(station_entries)
 
@@ -2280,7 +2289,7 @@ class LineStationEditorDialog(QDialog):
         if not station_data:
             return
 
-        line_name = self.current_selected_line_data.get("line_name", self.current_selected_line_id)
+        line_name = self.project.get_localized_text(self.current_selected_line_data.get("line_name"), default=self.current_selected_line_id)
 
         # 1. 運行系統の制約チェック
         # 全ての運行系統を走査し、編集中の路線の部分区間の始点・終点になっていないか確認
@@ -2439,14 +2448,14 @@ class LineStationEditorDialog(QDialog):
     def _update_station_list_item_display(self, item, station_entry_id):
         """駅リストの表示文字列とスタイルを最新の状態に更新する"""
         if not self.current_selected_line_data: return
-        line_station_item = next((s for s in self.current_selected_line_data.get("station_entries", []) 
+        line_station_item = next((s for s in self.current_selected_line_data.get("station_entries", [])
                                   if s.get("station_entry_id") == station_entry_id), None)
         if not line_station_item: return
         station_id = line_station_item.get("station_id")
         station_data = self.project.stations.get(station_id)
         if not station_data: return
 
-        name = station_data.get("station_name", station_id)
+        name = self.project.get_localized_text(station_data.get("station_name"), default=station_id)
         number = line_station_item.get("station_number")
         item.setText(f"[{number}] {name}" if number else name)
 
@@ -2457,7 +2466,7 @@ class LineStationEditorDialog(QDialog):
         font = item.font()
         if is_signal:
             # 信号場は灰色、太字解除
-            item.setForeground(Qt.gray)
+            item.setForeground(QColor("#999999"))
             font.setBold(False)
         elif is_major:
             # 主要駅は太字、文字色はデフォルト
@@ -2483,9 +2492,8 @@ class LineStationEditorDialog(QDialog):
 
                 self.project.stations[station_id] = {
                     "station_id": station_id,
-                    "station_name": station_name, # 駅名
-                    "station_name_kana": dialog.station_name_kana_edit.text().strip(), # 駅名(かな)
-                    "station_initial": None,
+                    "station_name": {self.project.metadata.get("language", "ja"): station_name, "ja-Hira": dialog.station_name_kana_edit.text().strip()} if station_name else {"ja-Hira": dialog.station_name_kana_edit.text().strip()}, # 駅名, 駅名(かな)
+                    "station_short_name": None,
                     "station_code": None,
                     "is_major_station": False,
                     "is_signal_station": False,
@@ -2497,6 +2505,8 @@ class LineStationEditorDialog(QDialog):
                     "tracks": {},
                     "tracks_order": []
                 }
+                if "en" not in self.project.stations[station_id]["station_name"]:
+                    self.project.stations[station_id]["station_name"]["en"] = id_to_en_name(station_id)
 
                 # 発着番線の自動追加
                 if dialog.auto_track_checkbox.isChecked():
@@ -2508,10 +2518,14 @@ class LineStationEditorDialog(QDialog):
                             tid = str(i)
                             self.project.stations[station_id]["tracks"][tid] = {
                                 "track_id": tid,
-                                "track_name": f"{i}{suffix}",
-                                "track_short_name": str(i),
+                                "track_name": {self.project.metadata.get("language", "ja"): f"{i}{suffix}"},
+                                "track_short_name": {self.project.metadata.get("language", "ja"): str(i)},
                                 "available_for_passengers": True
                             }
+                            if "en" not in self.project.stations[station_id]["tracks"][tid]["track_name"]:
+                                self.project.stations[station_id]["tracks"][tid]["track_name"]["en"] = id_to_en_name(tid)
+                            if "en" not in self.project.stations[station_id]["tracks"][tid]["track_short_name"]:
+                                self.project.stations[station_id]["tracks"][tid]["track_short_name"]["en"] = id_to_en_name(tid)
                             self.project.stations[station_id]["tracks_order"].append(tid)
 
                 new_station_id = station_id
@@ -2585,7 +2599,7 @@ class LineStationEditorDialog(QDialog):
         agency_ids = line_data.get("agency_ids", [])
         for aid in agency_ids:
             agency = self.project.agencies.get(aid, {})
-            short_name = agency.get("agency_short_name") or agency.get("agency_name") or aid
+            short_name = self.project.get_localized_text(agency.get("agency_short_name")) or self.project.get_localized_text(agency.get("agency_name")) or aid
             item = QListWidgetItem(short_name)
             item.setData(Qt.UserRole, aid)
             self.line_agency_list_widget.addItem(item)
@@ -2600,7 +2614,7 @@ class LineStationEditorDialog(QDialog):
         for aid in self.project.agencies_order:
             if aid not in registered_aids:
                 agency = self.project.agencies.get(aid, {})
-                short_name = agency.get("agency_short_name") or agency.get("agency_name") or aid
+                short_name = self.project.get_localized_text(agency.get("agency_short_name")) or self.project.get_localized_text(agency.get("agency_name")) or aid
                 available_agencies.append((aid, short_name))
 
         if not available_agencies:
@@ -2647,7 +2661,7 @@ class LineStationEditorDialog(QDialog):
             return
 
         agency = self.project.agencies.get(agency_id, {})
-        short_name = agency.get("agency_short_name") or agency.get("agency_name") or agency_id
+        short_name = self.project.get_localized_text(agency.get("agency_short_name")) or self.project.get_localized_text(agency.get("agency_name")) or agency_id
 
         reply = QMessageBox.question(
             self,

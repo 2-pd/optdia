@@ -5,7 +5,7 @@ from PySide6.QtWidgets import (
     QPushButton, QWidget, QListWidget, QListWidgetItem,
     QStackedWidget, QMessageBox, QMenu
 )
-from core.project import OptDiaProject
+from core.project import OptDiaProject, id_to_en_name
 
 
 def validate_agency_url(url_str: str) -> tuple[bool, str]:
@@ -264,7 +264,7 @@ class AgencyEditorDialog(QDialog):
             agency = self.project.agencies.get(agency_id)
             if not agency:
                 continue
-            display_name = agency.get("agency_name", "")
+            display_name = self.project.get_localized_text(agency.get("agency_name"))
             item = QListWidgetItem(display_name)
             item.setData(Qt.UserRole, agency_id)
             self.agency_list_widget.addItem(item)
@@ -280,12 +280,17 @@ class AgencyEditorDialog(QDialog):
             agency_name = dialog.name_edit.text().strip()
             agency_short_name = dialog.short_name_edit.text().strip()
 
+            lang = self.project.metadata.get("language", "ja")
             new_agency = {
                 "agency_id": agency_id,
-                "agency_name": agency_name,
-                "agency_short_name": agency_short_name,
+                "agency_name": {lang: agency_name} if agency_name else {},
+                "agency_short_name": {lang: agency_short_name} if agency_short_name else {},
                 "agency_url": None,
             }
+            if "en" not in new_agency["agency_name"]:
+                new_agency["agency_name"]["en"] = id_to_en_name(agency_id)
+            if "en" not in new_agency["agency_short_name"]:
+                new_agency["agency_short_name"]["en"] = id_to_en_name(agency_id)
 
             self.project.agencies[agency_id] = new_agency
             self.project.agencies_order.append(agency_id)
@@ -324,9 +329,10 @@ class AgencyEditorDialog(QDialog):
         self.agency_short_name_edit.blockSignals(True)
         self.agency_url_edit.blockSignals(True)
 
+        lang = self.project.metadata.get("language", "ja")
         self.agency_id_edit.setText(agency.get("agency_id", ""))
-        self.agency_name_edit.setText(agency.get("agency_name", ""))
-        self.agency_short_name_edit.setText(agency.get("agency_short_name", ""))
+        self.agency_name_edit.setText(self.project.get_localized_text(agency.get("agency_name"), lang))
+        self.agency_short_name_edit.setText(self.project.get_localized_text(agency.get("agency_short_name"), lang))
         raw_url = agency.get("agency_url")
         self.agency_url_edit.setText(raw_url if raw_url is not None else "")
 
@@ -344,7 +350,8 @@ class AgencyEditorDialog(QDialog):
             return
         agency = self.project.agencies.get(self._current_agency_id)
         if agency is not None:
-            agency["agency_name"] = text
+            lang = self.project.metadata.get("language", "ja")
+            self.project.set_localized_text(agency, "agency_name", text, lang=lang)
             # リストアイテムの表示テキストも更新
             selected_items = self.agency_list_widget.selectedItems()
             if selected_items:
@@ -357,7 +364,8 @@ class AgencyEditorDialog(QDialog):
             return
         agency = self.project.agencies.get(self._current_agency_id)
         if agency is not None:
-            agency["agency_short_name"] = text
+            lang = self.project.metadata.get("language", "ja")
+            self.project.set_localized_text(agency, "agency_short_name", text, lang=lang)
             self._set_modified()
 
     def _on_agency_url_edited(self, text: str):
