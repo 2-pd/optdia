@@ -12,7 +12,7 @@ class ImportCsvSettingsDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("インポートオプション")
         self.resize(420, 280)
-        
+
         layout = QVBoxLayout(self)
 
         # インポート対象をラベルに表示
@@ -22,9 +22,9 @@ class ImportCsvSettingsDialog(QDialog):
         self.lbl_target_info.setStyleSheet("font-size: 16px; padding-left: 10px;")
         layout.addWidget(self.lbl_target)
         layout.addWidget(self.lbl_target_info)
-        
+
         layout.addSpacing(20)
-        
+
         # CSVファイルの文字コードを選択するためのコンボボックス
         self.lbl_encoding = QLabel("CSVファイルの文字コード:", self)
         self.combo_encoding = QComboBox(self)
@@ -33,35 +33,35 @@ class ImportCsvSettingsDialog(QDialog):
         self.combo_encoding.setCurrentIndex(0)
         layout.addWidget(self.lbl_encoding)
         layout.addWidget(self.combo_encoding)
-        
+
         layout.addSpacing(20)
-        
+
         # チェックボックス
         self.chk_delete_existing = QCheckBox("既存の列車を全て削除してからインポート", self)
         self.chk_delete_existing.setChecked(False)
         layout.addWidget(self.chk_delete_existing)
-        
+
         self.chk_skip_duplicate_number = QCheckBox("既存の列車と列車番号が重複する列車を除外", self)
         self.chk_skip_duplicate_number.setChecked(False)
         layout.addWidget(self.chk_skip_duplicate_number)
-        
+
         self.chk_delete_existing.stateChanged.connect(self._on_delete_existing_changed)
-        
+
         layout.addStretch()
-        
+
         # ボタン (OK / キャンセル)
         btn_layout = QHBoxLayout()
         btn_layout.addStretch()
         self.btn_ok = QPushButton("OK", self)
         self.btn_ok.setProperty("class", "ok_button")
         self.btn_cancel = QPushButton("キャンセル", self)
-        
+
         self.btn_ok.clicked.connect(self.accept)
         self.btn_cancel.clicked.connect(self.reject)
-        
+
         btn_layout.addWidget(self.btn_ok)
         btn_layout.addWidget(self.btn_cancel)
-        
+
         layout.addLayout(btn_layout)
 
     def _on_delete_existing_changed(self, state):
@@ -75,11 +75,11 @@ def parse_csv_time(val):
     val = str(val).strip()
     if not val:
         return None, False
-        
+
     # 全角数字・コロン・はてなマークを半角に変換
     table = str.maketrans("０１２３４５６７８９：？", "0123456789:?")
     val = val.translate(table)
-    
+
     is_passing = False
     if val.endswith("?"):
         is_passing = True
@@ -87,7 +87,7 @@ def parse_csv_time(val):
 
     if not val:
         return None, False
-        
+
     # コロン形式のパース
     if ":" in val:
         parts = val.split(":")
@@ -107,7 +107,7 @@ def parse_csv_time(val):
         except ValueError:
             pass
         return None, False
-        
+
     # 数値形式のパース
     if val.isdigit():
         n = len(val)
@@ -130,7 +130,7 @@ def parse_csv_time(val):
                 return f"{hh:02d}:{mm:02d}:{ss:02d}", is_passing
         except ValueError:
             pass
-            
+
     return None, False
 
 
@@ -175,16 +175,16 @@ def import_timetable_from_csv(parent_window):
     if hasattr(parent_window, "right_stack") and hasattr(parent_window, "timetable_content_stack"):
         if parent_window.right_stack.currentIndex() == 0 and parent_window.timetable_content_stack.currentIndex() == 0:
             is_displayed = True
-            
+
     # モデルおよびroute_id / diagram_idの確認
     model = getattr(parent_window, "timetable_model", None)
     if not model or not model.route_id or not model.diagram_id:
         is_displayed = False
-        
+
     if not is_displayed:
         QMessageBox.warning(parent_window, "警告", "インポート先の時刻表が表示されていません")
         return
-        
+
     # 2. ファイル選択ダイアログを表示
     filepath, _ = QFileDialog.getOpenFileName(
         parent_window,
@@ -194,16 +194,16 @@ def import_timetable_from_csv(parent_window):
     )
     if not filepath:
         return
-        
+
     # 3. インポートオプションダイアログを表示
     route_name = parent_window.route_list_widget.currentItem().text()
     diagram_name = parent_window.diagram_list_widget.currentItem().text()
     direction_text = "上り" if model.direction == "inbound" else "下り"
-    
+
     dialog = ImportCsvSettingsDialog(route_name, diagram_name, direction_text, parent_window)
     if dialog.exec() != QDialog.Accepted:
         return
-        
+
     # 4. インポート処理
     encoding = dialog.combo_encoding.currentData()
 
@@ -219,7 +219,7 @@ def import_timetable_from_csv(parent_window):
         route_id = model.route_id
         diagram_id = model.diagram_id
         direction = model.direction
-        
+
         route = project.routes.get(route_id)
         if not route:
             raise ValueError("運行系統が見つかりません。")
@@ -228,18 +228,18 @@ def import_timetable_from_csv(parent_window):
         with open(filepath, "r", newline="", encoding=encoding) as f:
             reader = csv.reader(f)
             csv_rows = list(reader)
-        
+
         if not csv_rows:
             progress.close()
             QMessageBox.warning(parent_window, "警告", "CSVファイルが空です。")
             return
-            
+
         # 発着の区別列(2列目)があるかどうかを判定
         # いずれかのメタデータ行が存在し、かつ2列目のそのすべてが空欄である場合
         metadata_headers = ["列車番号", "列番", "運転日", "運用番号", "運番", "運用", "両数", "種別", "列車種別", "号数", "行き先", "行先", "連続する列車", "備考"]
         has_metadata = False
         all_col1_empty = True
-        
+
         for row in csv_rows:
             if not row:
                 continue
@@ -250,27 +250,27 @@ def import_timetable_from_csv(parent_window):
                 has_metadata = True
                 if len(row) > 1 and row[1].strip() != "":
                     all_col1_empty = False
-                    
+
         has_distinction_col = has_metadata and all_col1_empty
-        
+
         # 行のフィルタリングとパース
         parsed_rows = []
         station_rows_parsed = []
-        
+
         # 運行系統内の全駅IDと名前のマップ
         full_stop_configs = model.full_stop_configs
         route_station_names = {}
         for cfg in full_stop_configs:
             sid = cfg["station_id"]
             s_data = project.stations.get(sid, {})
-            name = s_data.get("station_name", sid)
+            name = project.get_localized_text(s_data.get("station_name"), default=sid)
             route_station_names[name] = sid
-            
+
         for r_idx, row in enumerate(csv_rows):
             if not row:
                 continue
             header = row[0].strip()
-            
+
             # 発着区別列のチェック
             distinction_val = ""
             if has_distinction_col and len(row) > 1:
@@ -278,18 +278,18 @@ def import_timetable_from_csv(parent_window):
                 if distinction_val not in ("", "着", "発"):
                     # 無効な文字がある場合は行自体を無視
                     continue
-            
+
             # 列車データの開始列インデックス
             start_col = 2 if has_distinction_col else 1
             train_cols = [c.strip() for c in row[start_col:]]
-            
+
             # メタデータ行の判定
             matched_header = None
             for mh in metadata_headers:
                 if header.startswith(mh):
                     matched_header = mh
                     break
-                    
+
             if matched_header:
                 parsed_rows.append({
                     "type": "metadata",
@@ -313,13 +313,13 @@ def import_timetable_from_csv(parent_window):
                 elif header.endswith(" [発]"):
                     station_name = header[:-4].strip()
                     type_hint = "departure"
-                    
+
                 # 駅名マッチング(丸かっこ除去フォールバック付き)
                 matched_sid = route_station_names.get(station_name)
                 if matched_sid is None and _PAREN_RE.search(station_name):
                     _stripped_name = _PAREN_RE.sub("", station_name).strip()
                     matched_sid = route_station_names.get(_stripped_name)
-                    
+
                 if matched_sid is not None:
                     station_id = matched_sid
                     # 行のタイプ決定
@@ -329,35 +329,35 @@ def import_timetable_from_csv(parent_window):
                             row_type = "arrival" if distinction_val == "着" else "departure"
                         else:
                             row_type = "both"
-                            
+
                     station_rows_parsed.append({
                         "station_id": station_id,
                         "station_name": station_name,
                         "type": row_type,
                         "values": train_cols
                     })
-                    
+
         # 列車列の数
         num_trains = 0
         for r in parsed_rows:
             num_trains = max(num_trains, len(r["values"]))
         for r in station_rows_parsed:
             num_trains = max(num_trains, len(r["values"]))
-            
+
         if num_trains == 0:
             progress.close()
             QMessageBox.information(parent_window, "情報", "インポートする列車データが見つかりませんでした。")
             return
-            
+
         # 既存列車の削除処理
         tbd = route.setdefault("trains_by_diagram", {}).setdefault(diagram_id, {})
         train_key = "inbound_trains" if direction == "inbound" else "outbound_trains"
         order_key = f"{train_key}_order"
         m_trains = route.setdefault(train_key, {})
-        
+
         tbd.setdefault(train_key, {})
         tbd.setdefault(order_key, [])
-        
+
         if dialog.chk_delete_existing.isChecked():
             tids_to_remove = [tid for tid in tbd[order_key] if tbd[train_key].get(tid, {}).get("to_be_saved") is True]
             for tid in tids_to_remove:
@@ -372,11 +372,11 @@ def import_timetable_from_csv(parent_window):
                     if not m_train.get("_diagram_ids"):
                         if tid in m_trains:
                             del m_trains[tid]
-                            
+
         # 新規列車インポート
         imported_train_ids = []
         imported_train_subsequents = [] # (new_tid, raw_subsequent_str, diagram_id) 一時保存用
-        
+
         # 重複列車番号チェック用に既存列車番号セットを収集
         existing_train_numbers = set()
         if not dialog.chk_delete_existing.isChecked() and dialog.chk_skip_duplicate_number.isChecked():
@@ -387,7 +387,7 @@ def import_timetable_from_csv(parent_window):
                     _tn = _mt.get("train_number", "")
                     if _tn:
                         existing_train_numbers.add(_tn)
-        
+
         # 深夜列車の24時間オフセット判定 - 各列車の始発時刻を収集
         _first_times = []
         for _ci in range(num_trains):
@@ -399,7 +399,7 @@ def import_timetable_from_csv(parent_window):
                     _ft = time_to_seconds(_t_val)
                     break
             _first_times.append(_ft)
-        
+
         midnight_offset_flags = [False] * num_trains
         _seen_evening = False
         for _ci in range(num_trains):
@@ -409,7 +409,7 @@ def import_timetable_from_csv(parent_window):
                     _seen_evening = True
                 elif _seen_evening and _t < 6 * 3600:
                     midnight_offset_flags[_ci] = True
-        
+
         for col_idx in range(num_trains):
             QApplication.processEvents()
             # メタデータ抽出
@@ -422,14 +422,14 @@ def import_timetable_from_csv(parent_window):
             destination = None
             subsequent_str = None
             note = None
-            
+
             for pr in parsed_rows:
                 vals = pr["values"]
                 val = vals[col_idx] if col_idx < len(vals) else ""
                 val = val.strip()
                 if not val:
                     continue
-                    
+
                 key = pr["key"]
                 if key in ("列車番号", "列番"):
                     train_number = val
@@ -459,34 +459,34 @@ def import_timetable_from_csv(parent_window):
                     subsequent_str = val
                 elif key == "備考":
                     note = val
-            
+
             # 重複列車番号チェック
             if existing_train_numbers and train_number and train_number in existing_train_numbers:
                 continue
-            
+
             # 種別が未指定の場合のデフォルト設定 (「普通」→「各駅停車」→「各停」の順で検索、なければ「普通」を新規作成)
             if not train_type_str:
                 _default_names = ["普通", "各駅停車", "各停"]
                 for _dn in _default_names:
                     for _tt in project.train_types.values():
-                        if (_tt.get("train_type_name") == _dn or
-                                _tt.get("train_type_short_name") == _dn or
-                                _tt.get("train_name") == _dn):
+                        if (project.get_localized_text(_tt.get("train_type_name")) == _dn or
+                                project.get_localized_text(_tt.get("train_type_short_name")) == _dn or
+                                project.get_localized_text(_tt.get("train_name")) == _dn):
                             train_type_str = _dn
                             break
                     if train_type_str:
                         break
                 if not train_type_str:
                     train_type_str = "普通"
-                    
+
             # 列車種別の決定
             train_type_id = None
             if train_type_str:
                 # 既存種別を検索
                 for ttid, tt in project.train_types.items():
-                    if (tt.get("train_type_name") == train_type_str or 
-                        tt.get("train_type_short_name") == train_type_str or 
-                        tt.get("train_name") == train_type_str):
+                    if (project.get_localized_text(tt.get("train_type_name")) == train_type_str or
+                        project.get_localized_text(tt.get("train_type_short_name")) == train_type_str or
+                        project.get_localized_text(tt.get("train_name")) == train_type_str):
                         train_type_id = ttid
                         break
                 if not train_type_id:
@@ -497,11 +497,11 @@ def import_timetable_from_csv(parent_window):
                             break
                     new_type = {
                         "train_type_id": new_tt_id,
-                        "train_type_name": train_type_str,
-                        "train_type_short_name": train_type_str,
+                        "train_type_name": {"ja": train_type_str},
+                        "train_type_short_name": {"ja": train_type_str},
                         "train_name": None,
                         "is_in_service": True,
-                        "main_color": "#333333",
+                        "primary_color": "#333333",
                         "background_color": "#ffffff",
                         "line_weight": "normal",
                         "line_style": "solid",
@@ -526,8 +526,8 @@ def import_timetable_from_csv(parent_window):
                         if d_id == diagram_id:
                             continue
                         diag_data = project.diagrams.get(d_id, {})
-                        diag_initial = diag_data.get("diagram_initial") or ""
-                        diag_name_first = (diag_data.get("diagram_name") or " ")[0]
+                        diag_initial = project.get_localized_text(diag_data.get("diagram_short_name"))
+                        diag_name_first = (project.get_localized_text(diag_data.get("diagram_name")) or " ")[0]
                         if diag_initial in operation_day or diag_name_first in operation_day:
                             # 同じ列車番号が既に存在するかチェック
                             if train_number:
@@ -543,17 +543,17 @@ def import_timetable_from_csv(parent_window):
                                 if exists:
                                     continue
                             target_diagrams.append(d_id)
-                            
+
             # 列車ID生成
             while True:
                 new_tid = generate_random_id()
                 if new_tid not in m_trains:
                     break
-                    
+
             # 各ダイヤでの運用番号(operation)の生成と設定
             # 運用番号はダイヤ毎に独立して管理されるため、ダイヤ毎に処理する
             diagram_ops_map = {} # diag_id -> [op_ids]
-            
+
             for d_id in target_diagrams:
                 ops_list = []
                 if operation_number:
@@ -561,7 +561,7 @@ def import_timetable_from_csv(parent_window):
                     ops_dict = diag_data.setdefault("operations", {})
                     op_groups = diag_data.setdefault("operation_groups", {})
                     op_groups_order = diag_data.setdefault("operation_groups_order", [])
-                    
+
                     parts = [p.strip() for p in operation_number.split("+") if p.strip()]
                     for part in parts:
                         # 既存の運用番号を検索
@@ -581,24 +581,24 @@ def import_timetable_from_csv(parent_window):
                                 "car_count": 0,
                                 "min_car_count": 0,
                                 "max_car_count": 0,
-                                "main_color": "#ffffff",
-                                "start_location": "",
+                                "background_color": "#ffffff",
+                                "start_location": {},
                                 "start_track": None,
                                 "start_time": None,
-                                "end_location": "",
+                                "end_location": {},
                                 "end_track": None,
                                 "end_time": None,
-                                "note": "",
+                                "note": {},
                                 "temporary_stabling_events": [],
                                 "shunting_operations": []
                             }
                             ops_dict[new_op_id] = new_op
                             found_op_id = new_op_id
-                            
+
                             # 「インポートされた運用」グループへの所属
                             group_id = None
                             for og_id, og_val in op_groups.items():
-                                if og_val.get("operation_group_name") == "インポートされた運用":
+                                if project.get_localized_text(og_val.get("operation_group_name")) == "インポートされた運用":
                                     group_id = og_id
                                     break
                             if not group_id:
@@ -608,15 +608,15 @@ def import_timetable_from_csv(parent_window):
                                         break
                                 new_group = {
                                     "operation_group_id": new_og_id,
-                                    "operation_group_name": "インポートされた運用",
-                                    "main_color": "#ffffff",
+                                    "operation_group_name": {"ja": "インポートされた運用"},
+                                    "background_color": "#ffffff",
                                     "operation_group_code": None,
                                     "operations": []
                                 }
                                 op_groups[new_og_id] = new_group
                                 op_groups_order.append(new_og_id)
                                 group_id = new_og_id
-                                
+
                             op_groups[group_id].setdefault("operations", []).append(found_op_id)
                         ops_list.append({
                             "operation_id": found_op_id,
@@ -632,7 +632,7 @@ def import_timetable_from_csv(parent_window):
                 t_str = row["values"][col_idx] if col_idx < len(row["values"]) else ""
                 t_val, is_passing = parse_csv_time(t_str)
                 t_type = row["type"]
-                
+
                 if sid not in station_csv_data:
                     station_csv_data[sid] = []
                 station_csv_data[sid].append({
@@ -660,7 +660,7 @@ def import_timetable_from_csv(parent_window):
                 for cfg_idx in range(first_idx, last_idx + 1):
                     cfg = full_stop_configs[cfg_idx]
                     sid = cfg["station_id"]
-                    
+
                     data_list = station_csv_data.get(sid, [])
                     configs_for_sid = [(i, c) for i, c in enumerate(full_stop_configs) if c["station_id"] == sid]
                     config_pos = [i for i, c in configs_for_sid].index(cfg_idx)
@@ -747,14 +747,14 @@ def import_timetable_from_csv(parent_window):
 
                     stop_dict["arrival_time"] = arr_val
                     stop_dict["departure_time"] = dep_val
-                    
+
                     if arr_pass or dep_pass:
                         stop_dict["stop_type"] = 0
                     else:
                         stop_dict["stop_type"] = 1
 
                     stops_raw.append(stop_dict)
-            
+
             # 深夜列車の24時間オフセット適用
             if midnight_offset_flags[col_idx]:
                 for _s in stops_raw:
@@ -762,7 +762,7 @@ def import_timetable_from_csv(parent_window):
                         _s["arrival_time"] = _add_seconds_to_time(_s["arrival_time"], 86400)
                     if _s.get("departure_time"):
                         _s["departure_time"] = _add_seconds_to_time(_s["departure_time"], 86400)
-            
+
             # 時刻逆戻り補正: 前の時刻より小さい時刻が出たら24時間加算
             _prev_secs = None
             for _s in stops_raw:
@@ -777,7 +777,7 @@ def import_timetable_from_csv(parent_window):
                         _s[_time_key] = _add_seconds_to_time(_t, 86400)
                         _t_secs += 86400
                     _prev_secs = _t_secs
-            
+
             # 4. 各列車の経由駅情報の検査と補填処理
             num_stops = len(stops_raw)
             for s_idx, stop_item in enumerate(stops_raw):
@@ -825,40 +825,40 @@ def import_timetable_from_csv(parent_window):
 
             # 空の経由駅情報を除去
             stops_clean = [s for s in stops_raw if s.get("arrival_time") is not None or s.get("departure_time") is not None]
-            
+
             # 各部分区間 (segment_id) の経由駅数が1つしかない場合、その経由駅情報を除去
             from collections import Counter
             seg_counts = Counter(s["segment_id"] for s in stops_clean if "segment_id" in s)
             stops_clean = [s for s in stops_clean if seg_counts.get(s.get("segment_id"), 0) > 1]
-            
+
             # マスタ列車の保存
             m_train = {
                 "train_number": train_number or "",
                 "train_type_id": train_type_id,
                 "named_train_number": named_train_number,
-                "note": note or "",
+                "note": {"ja": note} if note else {},
                 "stops": stops_clean,
                 "_diagram_ids": sorted(target_diagrams, key=lambda x: project.diagrams_order.index(x) if x in project.diagrams_order else 999)
             }
             m_trains[new_tid] = m_train
             imported_train_ids.append(new_tid)
-            
+
             # ダイヤ別列車の保存
             for d_id in target_diagrams:
                 d_tbd = route.setdefault("trains_by_diagram", {}).setdefault(d_id, {})
                 d_trains = d_tbd.setdefault(train_key, {})
                 d_order = d_tbd.setdefault(order_key, [])
-                
+
                 d_train = {
                     "train_id": new_tid,
                     "operations": diagram_ops_map.get(d_id, []),
                     "car_count": car_count,
-                    "destination": destination,
+                    "destination": {"ja": destination} if destination else None,
                     "subsequent_trains": [],
                     "to_be_saved": True
                 }
                 d_trains[new_tid] = d_train
-                
+
                 # 末尾のダミー列車(to_be_saved=False)より前に挿入
                 insert_idx = len(d_order)
                 for idx_check, check_tid in enumerate(d_order):
@@ -866,17 +866,17 @@ def import_timetable_from_csv(parent_window):
                         insert_idx = idx_check
                         break
                 d_order.insert(insert_idx, new_tid)
-                
+
                 if subsequent_str:
                     imported_train_subsequents.append((new_tid, subsequent_str, d_id))
-                    
+
         # 5. 連続する列車(subsequent_trains)の関連付け
         for tid, sub_str, d_id in imported_train_subsequents:
             d_tbd = route.get("trains_by_diagram", {}).get(d_id, {})
             d_train = d_tbd.get(train_key, {}).get(tid)
             if not d_train:
                 continue
-                
+
             m_train = m_trains.get(tid, {})
             # この列車の最初の発車時刻を特定
             first_dep_secs = None
@@ -886,10 +886,10 @@ def import_timetable_from_csv(parent_window):
                     break
             if first_dep_secs is None:
                 continue
-                
+
             target_nums = [n.strip() for n in sub_str.split(" ") if n.strip()]
             resolved_subs = []
-            
+
             for t_num in target_nums:
                 # 全ての運行系統、ダイヤ、方面から列車を検索
                 candidates = []
@@ -898,10 +898,10 @@ def import_timetable_from_csv(parent_window):
                     for d_direction in ("inbound", "outbound"):
                         d_train_key = "inbound_trains" if d_direction == "inbound" else "outbound_trains"
                         r_m_trains = r_data.get(d_train_key, {})
-                        
+
                         r_tbd = r_data.get("trains_by_diagram", {}).get(d_id, {})
                         r_d_trains = r_tbd.get(d_train_key, {})
-                        
+
                         for c_tid in r_d_trains:
                             c_m = r_m_trains.get(c_tid, {})
                             if c_m.get("train_number") == t_num:
@@ -916,7 +916,7 @@ def import_timetable_from_csv(parent_window):
                                     elif stop.get("departure_time"):
                                         last_arr_secs = time_to_seconds(stop["departure_time"])
                                         break
-                                        
+
                                 if last_arr_secs is not None and last_arr_secs <= first_dep_secs:
                                     candidates.append({
                                         "route_id": r_id,
@@ -924,7 +924,7 @@ def import_timetable_from_csv(parent_window):
                                         "train_id": c_tid,
                                         "last_arr_secs": last_arr_secs
                                     })
-                                    
+
                 if candidates:
                     # 終着時刻が最も遅いものを選択
                     best_cand = max(candidates, key=lambda x: x["last_arr_secs"])
@@ -943,7 +943,7 @@ def import_timetable_from_csv(parent_window):
         parent_window.set_modified(True)
         progress.close()
         QMessageBox.information(parent_window, "情報", "CSVインポートが完了しました。")
-        
+
     except Exception as e:
         progress.close()
         import traceback

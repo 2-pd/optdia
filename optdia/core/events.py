@@ -627,11 +627,12 @@ class ChangeTrainNamedNumberEvent(BaseTrainEvent):
 
 # 列車の行き先の変更
 class ChangeTrainDestinationEvent(BaseTrainEvent):
-    def __init__(self, route_id: str, direction: str, train_id: str, diagram_id: str, old_value: Optional[str], new_value: Optional[str]):
+    def __init__(self, route_id: str, direction: str, train_id: str, diagram_id: str, old_value: Optional[dict | str], new_value: Optional[dict | str], lang: Optional[str] = None):
         super().__init__(route_id, direction, train_id)
         self.diagram_id = diagram_id
-        self.old_value = old_value
-        self.new_value = new_value
+        self.old_value = copy.deepcopy(old_value)
+        self.new_value = copy.deepcopy(new_value)
+        self.lang = lang
 
     def validate_undo(self, project) -> None:
         self._validate_route(project, for_undo=True)
@@ -643,17 +644,21 @@ class ChangeTrainDestinationEvent(BaseTrainEvent):
         self._validate_diagram(project, for_undo=False)
         self._validate_train(project, for_undo=False)
 
-    def undo(self, project) -> None:
+    def _apply_value(self, project, value) -> None:
         route = project.routes.get(self.route_id, {})
         d_train = route.get("trains_by_diagram", {}).get(self.diagram_id, {}).get(self.train_key, {}).get(self.train_id)
-        if d_train:
-            d_train["destination"] = self.old_value
+        if not d_train:
+            return
+        if isinstance(value, dict):
+            d_train["destination"] = copy.deepcopy(value)
+        else:
+            project.set_localized_text(d_train, "destination", value, lang=self.lang, allow_none=True)
+
+    def undo(self, project) -> None:
+        self._apply_value(project, self.old_value)
 
     def redo(self, project) -> None:
-        route = project.routes.get(self.route_id, {})
-        d_train = route.get("trains_by_diagram", {}).get(self.diagram_id, {}).get(self.train_key, {}).get(self.train_id)
-        if d_train:
-            d_train["destination"] = self.new_value
+        self._apply_value(project, self.new_value)
 
 
 # 列車の経由駅情報の追加
@@ -909,10 +914,11 @@ class ChangeSubsequentTrainEvent(BaseTrainEvent):
 
 # 列車の備考の変更
 class ChangeTrainNoteEvent(BaseTrainEvent):
-    def __init__(self, route_id: str, direction: str, train_id: str, old_value: str, new_value: str):
+    def __init__(self, route_id: str, direction: str, train_id: str, old_value: Optional[dict | str], new_value: Optional[dict | str], lang: Optional[str] = None):
         super().__init__(route_id, direction, train_id)
-        self.old_value = old_value
-        self.new_value = new_value
+        self.old_value = copy.deepcopy(old_value)
+        self.new_value = copy.deepcopy(new_value)
+        self.lang = lang
 
     def validate_undo(self, project) -> None:
         self._validate_route(project, for_undo=True)
@@ -922,17 +928,21 @@ class ChangeTrainNoteEvent(BaseTrainEvent):
         self._validate_route(project, for_undo=False)
         self._validate_train(project, for_undo=False)
 
-    def undo(self, project) -> None:
+    def _apply_value(self, project, value) -> None:
         route = project.routes.get(self.route_id, {})
         m_train = route.get(self.train_key, {}).get(self.train_id)
-        if m_train:
-            m_train["note"] = self.old_value
+        if not m_train:
+            return
+        if isinstance(value, dict):
+            m_train["note"] = copy.deepcopy(value)
+        else:
+            project.set_localized_text(m_train, "note", value, lang=self.lang, allow_none=False)
+
+    def undo(self, project) -> None:
+        self._apply_value(project, self.old_value)
 
     def redo(self, project) -> None:
-        route = project.routes.get(self.route_id, {})
-        m_train = route.get(self.train_key, {}).get(self.train_id)
-        if m_train:
-            m_train["note"] = self.new_value
+        self._apply_value(project, self.new_value)
 
 
 # 一時入庫情報の基底イベント

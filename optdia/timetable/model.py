@@ -330,7 +330,7 @@ class TimetableModel(QAbstractTableModel):
 
                         stop_idx = len(self.full_stop_sequence) - 1
                         s_data = self.project.stations.get(sid, {})
-                        name = s_data.get("station_name", sid)
+                        name = self.project.get_localized_text(s_data.get("station_name"), default=sid)
                         show_arr = is_current_segment_start or is_current_segment_end or s_data.get("show_arrival_time", False)
                         if i == 0:
                             self.station_rows.append({"name": f"{name} [発]", "stop_idx": stop_idx, "type": "dep", "line_color": line_color})
@@ -375,7 +375,7 @@ class TimetableModel(QAbstractTableModel):
                         # 運行系統側に実体オブジェクトを作成
                         m_trains[new_id] = {
                             "train_number": "", "train_type_id": None,
-                            "named_train_number": None, "note": "", "stops": [], "_diagram_ids": [self.diagram_id]
+                            "named_train_number": None, "note": {}, "stops": [], "_diagram_ids": [self.diagram_id]
                         }
                         order.append(new_id)
                 self.train_ids = order
@@ -595,16 +595,18 @@ class TimetableModel(QAbstractTableModel):
         elif row == 6: # 行き先
             # 空文字列の場合は None に置き換えて保持する
             val = value if value else None
-            if d_train.get("destination") != val:
-                old_dest = d_train.get("destination")
-                d_train["destination"] = val
-                events_to_push.append(ChangeTrainDestinationEvent(self.route_id, self.direction, train_id, self.diagram_id, old_dest, val))
+            lang = self.project.metadata.get("language")
+            old_dest = copy.deepcopy(d_train.get("destination"))
+            self.project.set_localized_text(d_train, "destination", val, lang=lang, allow_none=True)
+            if d_train.get("destination") != old_dest:
+                events_to_push.append(ChangeTrainDestinationEvent(self.route_id, self.direction, train_id, self.diagram_id, old_dest, val, lang=lang))
                 changed = True
         elif row == len(self.row_headers) + len(self.station_rows) + 1: # 備考
-            if m_train.get("note") != value:
-                old_note = m_train.get("note", "")
-                m_train["note"] = value
-                events_to_push.append(ChangeTrainNoteEvent(self.route_id, self.direction, train_id, old_note, value))
+            lang = self.project.metadata.get("language")
+            old_note = copy.deepcopy(m_train.get("note"))
+            self.project.set_localized_text(m_train, "note", value, lang=lang, allow_none=False)
+            if m_train.get("note") != old_note:
+                events_to_push.append(ChangeTrainNoteEvent(self.route_id, self.direction, train_id, old_note, value, lang=lang))
                 changed = True
         elif row >= len(self.row_headers):
             row_idx = row - len(self.row_headers)
@@ -905,14 +907,25 @@ class TimetableModel(QAbstractTableModel):
         m_train = m_trains.get(train_id, {})
 
         tt = self.project.train_types.get(m_train.get("train_type_id"))
-        tt_bg_str = tt.get("background_color", "#ffffff") if tt else "#ffffff"
+        tt_bg_str = tt.get("timetable_background_color", "#ffffff") if tt else "#ffffff"
         bg_color = QColor(tt_bg_str) if tt_bg_str and tt_bg_str.lower() != "#ffffff" else None
-        tt_main_color = QColor(tt.get("main_color", "#333333")) if tt else None
+        tt_primary_color = QColor(tt.get("primary_color", "#333333")) if tt else None
+        tt_text_color = QColor(tt["timetable_text_color"]) if tt and tt.get("timetable_text_color") else QColor(Qt.black)
+        if tt:
+            fg = QColor(tt.get("timetable_text_color") or "#333333")
+            bg = QColor(tt.get("timetable_background_color") or "#ffffff")
+            tt_mid_color = QColor(
+                (fg.red() + bg.red()) // 2,
+                (fg.green() + bg.green()) // 2,
+                (fg.blue() + bg.blue()) // 2,
+            )
+        else:
+            tt_mid_color = None
 
         col_cache = []
 
         # row 0: 列車番号
-        col_cache.append((m_train.get("train_number", ""), tt_main_color, bg_color, True, 1, None))
+        col_cache.append((m_train.get("train_number", ""), tt_primary_color, bg_color, True, 1, None))
 
         # row 1: 運転日
         diagram_ids = m_train.get("_diagram_ids", [])
@@ -921,7 +934,7 @@ class TimetableModel(QAbstractTableModel):
             diag_str = "(毎日)"
         else:
             diagram_initials = [
-                self.project.diagrams[did].get("diagram_initial", "")
+                self.project.get_localized_text(self.project.diagrams[did].get("diagram_short_name"))
                 for did in diagram_ids if did in self.project.diagrams
             ]
             if len(diagram_initials) > 4:
@@ -940,7 +953,7 @@ class TimetableModel(QAbstractTableModel):
             if op_id:
                 op_data = operations_dict.get(op_id)
                 if i == 0 and op_data:
-                    op_c_str = op_data.get("main_color", "#ffffff")
+                    op_c_str = op_data.get("background_color", "#ffffff")
                     op_bg_color = QColor(op_c_str) if op_c_str and op_c_str.lower() != "#ffffff" else None
                 op_num = op_data.get("operation_number") if op_data else op_id
                 op_strs.append(str(op_num))
@@ -961,10 +974,10 @@ class TimetableModel(QAbstractTableModel):
         col_cache.append((cc_str, cc_color, bg_color, True, 1, None))
 
         # row 4: 種別・愛称
-        tt_name = (tt.get("train_type_short_name") or tt.get("train_type_name", "")) if tt else ""
+        tt_name = (self.project.get_localized_text(tt.get("train_type_short_name")) or self.project.get_localized_text(tt.get("train_type_name"))) if tt else ""
         tname = m_train.get("train_name")
         type_str = f"{tt_name} {tname}" if tname else tt_name
-        col_cache.append((type_str, tt_main_color, bg_color, True, 1, None))
+        col_cache.append((type_str, tt_primary_color, bg_color, True, 1, None))
 
         # row 5: 号数
         named_num = m_train.get("named_train_number")
@@ -975,7 +988,7 @@ class TimetableModel(QAbstractTableModel):
         if train_id in self._dest_cache:
             dest_str = self._dest_cache[train_id]
         else:
-            raw_dest = d_train.get("destination")
+            raw_dest = self.project.get_localized_text(d_train.get("destination"))
             if raw_dest:
                 dest_str = raw_dest[:8] + ".." if len(raw_dest) > 8 else raw_dest
             else:
@@ -1085,11 +1098,11 @@ class TimetableModel(QAbstractTableModel):
                 display_str = display_time
                 is_center = False
                 if passenger_handling in (0, -1):
-                    text_color = None
+                    text_color = tt_mid_color
                 elif row in rev_rows:
-                    text_color = QColor(Qt.red)
+                    text_color = QColor("#ee3333")
                 else:
-                    text_color = QColor(Qt.black)
+                    text_color = tt_text_color
             else:
                 if timed_indices:
                     display_str, text_color = placeholder_by_stop_idx.get(stop_idx, ("・・", None))
@@ -1102,7 +1115,7 @@ class TimetableModel(QAbstractTableModel):
             if station_data.get("show_track_name", False):
                 track_id = stop.get("track_id") if stop else None
                 track_data = station_data.get("tracks", {}).get(track_id) if track_id else None
-                track_str = (track_data.get("track_short_name") or "") if track_data else ""
+                track_str = self.project.get_localized_text(track_data.get("track_short_name")) if track_data else ""
             else:
                 track_str = None
 
@@ -1122,13 +1135,13 @@ class TimetableModel(QAbstractTableModel):
                     if s_m_train:
                         num = s_m_train.get("train_number") or "(番号なし)"
                         s_tt = self.project.train_types.get(s_m_train.get("train_type_id"))
-                        color_str = s_tt.get("main_color", "#333333") if s_tt else "#333333"
+                        color_str = s_tt.get("primary_color", "#333333") if s_tt else "#333333"
                         sub_strs.append(num)
                         sub_colors.append(QColor(color_str))
         col_cache.append((tuple(sub_strs), tuple(sub_colors), bg_color, True, 1, None))
 
         # 備考行
-        col_cache.append((m_train.get("note", ""), None, bg_color, False, 1, None))
+        col_cache.append((self.project.get_localized_text(m_train.get("note")), None, bg_color, False, 1, None))
 
         return col_cache
 
@@ -1182,7 +1195,7 @@ class TimetableModel(QAbstractTableModel):
             return Qt.AlignRight | Qt.AlignVCenter
 
         if role == Qt.BackgroundRole:
-            # 「運用番号」行（row == 2）は列車の1つ目の車両運用のmain_colorを背景色とする
+            # 「運用番号」行（row == 2）は列車の1つ目の車両運用のbackground_colorを背景色とする
             if row == 2:
                 ops = d_train.get("operations", [])
                 if ops: # 運用が設定されていない場合のみ背景色を変更
@@ -1191,14 +1204,14 @@ class TimetableModel(QAbstractTableModel):
                     if op_id:
                         op_data = self.project.diagrams.get(self.diagram_id, {}).get("operations", {}).get(op_id)
                         if op_data:
-                            return QColor(op_data.get("main_color", "#ffffff"))
+                            return QColor(op_data.get("background_color", "#ffffff"))
 
             tt = self.project.train_types.get(m_train.get("train_type_id"))
-            return QColor(tt.get("background_color", "#ffffff")) if tt else None
+            return QColor(tt.get("timetable_background_color", "#ffffff")) if tt else None
         if role == Qt.ForegroundRole:
             if row == 0: # 列車番号
                 tt = self.project.train_types.get(m_train.get("train_type_id"))
-                if tt: return QColor(tt.get("main_color", "#333333"))
+                if tt: return QColor(tt.get("primary_color", "#333333"))
             elif row == 1: # 運転日
                 return None # デフォルトのテキスト色を使用
             elif row == 3: # 両数
@@ -1209,10 +1222,10 @@ class TimetableModel(QAbstractTableModel):
                     return None
             elif row == 4: # 種別・愛称
                 tt = self.project.train_types.get(m_train.get("train_type_id"))
-                if tt: return QColor(tt.get("main_color", "#333333"))
+                if tt: return QColor(tt.get("primary_color", "#333333"))
             elif row == 6: # 行き先
                 if not d_train.get("destination"):
-                    return QColor(Qt.gray)
+                    return QColor("#999999")
             if row >= len(self.row_headers):
                 row_idx = row - len(self.row_headers)
                 if row_idx < len(self.station_rows):
@@ -1222,19 +1235,30 @@ class TimetableModel(QAbstractTableModel):
                         stop = stop_map.get(row_def["stop_idx"])
                     else:
                         stop = next((s for s in m_train.get("stops", []) if s.get("stop_idx") == row_def["stop_idx"]), None)
+                    tt = self.project.train_types.get(m_train.get("train_type_id"))
                     if stop and stop.get("stop_type", 1) in (0, -1):
-                        return QColor(Qt.gray)
+                        if tt:
+                            fg = QColor(tt.get("timetable_text_color") or "#333333")
+                            bg = QColor(tt.get("timetable_background_color") or "#ffffff")
+                            return QColor(
+                                (fg.red() + bg.red()) // 2,
+                                (fg.green() + bg.green()) // 2,
+                                (fg.blue() + bg.blue()) // 2,
+                            )
+                        return QColor("#999999")
 
-            if row >= len(self.row_headers):
-                val = self.data(index, Qt.EditRole) # 秒を含む正確な時刻で比較
-                secs = self._time_to_seconds(val)
-                if secs is not None:
-                    for r in range(row - 1, len(self.row_headers) - 1, -1):
-                        p_val = self.data(self.index(r, col), Qt.EditRole)
-                        p_secs = self._time_to_seconds(p_val)
-                        if p_secs is not None:
-                            if secs < p_secs: return QColor(Qt.red)
-                            break
+                    val = self.data(index, Qt.EditRole) # 秒を含む正確な時刻で比較
+                    secs = self._time_to_seconds(val)
+                    if secs is not None:
+                        for r in range(row - 1, len(self.row_headers) - 1, -1):
+                            p_val = self.data(self.index(r, col), Qt.EditRole)
+                            p_secs = self._time_to_seconds(p_val)
+                            if p_secs is not None:
+                                if secs < p_secs: return QColor("#ee3333")
+                                break
+
+                    if tt and tt.get("timetable_text_color"):
+                        return QColor(tt["timetable_text_color"])
             return None
         if role in (Qt.DisplayRole, Qt.EditRole):
             if row == 0: return m_train.get("train_number", "") # 列車番号
@@ -1249,7 +1273,7 @@ class TimetableModel(QAbstractTableModel):
                 for did in diagram_ids:
                     diagram_data = self.project.diagrams.get(did)
                     if diagram_data:
-                        diagram_initials.append(diagram_data.get("diagram_initial", ""))
+                        diagram_initials.append(self.project.get_localized_text(diagram_data.get("diagram_short_name")))
 
                 if len(diagram_initials) > 4:
                     return "".join(diagram_initials[:3]) + ".."
@@ -1281,7 +1305,7 @@ class TimetableModel(QAbstractTableModel):
                     return str(cc) if cc is not None else ""
             elif row == 4: # 種別・愛称
                 tt = self.project.train_types.get(m_train.get("train_type_id"))
-                name = (tt.get("train_type_short_name") or tt.get("train_type_name", "")) if tt else ""
+                name = (self.project.get_localized_text(tt.get("train_type_short_name")) or self.project.get_localized_text(tt.get("train_type_name"))) if tt else ""
                 tname = m_train.get("train_name")
                 return f"{name} {tname}" if tname else name
             elif row == 5: # 号数
@@ -1294,7 +1318,7 @@ class TimetableModel(QAbstractTableModel):
                 if train_id in self._dest_cache:
                     return self._dest_cache[train_id]
 
-                raw_dest = d_train.get("destination")
+                raw_dest = self.project.get_localized_text(d_train.get("destination"))
                 if raw_dest:
                     res = raw_dest[:8] + ".." if len(raw_dest) > 8 else raw_dest
                 else:
@@ -1333,7 +1357,7 @@ class TimetableModel(QAbstractTableModel):
         if role in (Qt.DisplayRole, Qt.EditRole):
             num_rows_before_footer = len(self.row_headers) + len(self.station_rows)
             if row == num_rows_before_footer + 1:
-                return m_train.get("note", "")
+                return self.project.get_localized_text(m_train.get("note"))
 
         if role == Qt.DisplayRole:
             # フッター行のセルにはデータは返さない（デリゲートでボタンを描画するため）
@@ -1373,7 +1397,7 @@ class TimetableModel(QAbstractTableModel):
         station_entry_id = last_stop.get("station_entry_id")
         sid = self.project.station_entry_to_station_id.get(station_entry_id, last_stop.get("station_id"))
         station_data = self.project.stations.get(sid, {})
-        return station_data.get("station_name", sid or "")
+        return self.project.get_localized_text(station_data.get("station_name"), default=sid or "")
 
     def _get_train_pair_from_sub_info(self, sub_info, diagram_id):
         """subsequent_trains の情報から (diagram_train, master_train) を取得する"""
@@ -1399,7 +1423,7 @@ class TimetableModel(QAbstractTableModel):
         連続する列車も無ければ終着駅を返す。
         Returns: (destination_string, is_branched)
         """
-        dest = d_train.get("destination")
+        dest = self.project.get_localized_text(d_train.get("destination"))
         if dest:
             return dest, False
 
@@ -1544,11 +1568,11 @@ class TimetableModel(QAbstractTableModel):
                 elif kind == "named_train_number":
                     cell_data["value"] = m_train.get("named_train_number")
                 elif kind == "destination":
-                    cell_data["value"] = d_train.get("destination")
+                    cell_data["value"] = self.project.get_localized_text(d_train.get("destination"))
                 elif kind == "subsequent_trains":
                     cell_data["value"] = copy.deepcopy(d_train.get("subsequent_trains", []))
                 elif kind == "note":
-                    cell_data["value"] = m_train.get("note", "")
+                    cell_data["value"] = self.project.get_localized_text(m_train.get("note"))
                 elif kind == "station_time":
                     stop_idx = row_info.get("stop_idx")
                     stop_map = m_train.get("_stop_map")
@@ -1913,12 +1937,20 @@ class TimetableModel(QAbstractTableModel):
                         col_changed = True
 
                 elif target_kind == "destination":
-                    new_val = val if val else None
-                    if d_train.get("destination") != new_val:
-                        old_val = d_train.get("destination")
-                        d_train["destination"] = new_val
-                        col_events.append(ChangeTrainDestinationEvent(self.route_id, self.direction, train_id, self.diagram_id, old_val, new_val))
-                        col_changed = True
+                    lang = self.project.metadata.get("language")
+                    old_val = copy.deepcopy(d_train.get("destination"))
+                    if isinstance(val, dict):
+                        new_val = copy.deepcopy(val)
+                        if old_val != new_val:
+                            d_train["destination"] = new_val
+                            col_events.append(ChangeTrainDestinationEvent(self.route_id, self.direction, train_id, self.diagram_id, old_val, new_val))
+                            col_changed = True
+                    else:
+                        new_val = val if val else None
+                        self.project.set_localized_text(d_train, "destination", new_val, lang=lang, allow_none=True)
+                        if d_train.get("destination") != old_val:
+                            col_events.append(ChangeTrainDestinationEvent(self.route_id, self.direction, train_id, self.diagram_id, old_val, new_val, lang=lang))
+                            col_changed = True
 
                 elif target_kind == "subsequent_trains":
                     if isinstance(val, list):
@@ -1952,12 +1984,20 @@ class TimetableModel(QAbstractTableModel):
                             col_changed = True
 
                 elif target_kind == "note":
-                    new_val = str(val) if val is not None else ""
-                    if m_train.get("note") != new_val:
-                        old_val = m_train.get("note", "")
-                        m_train["note"] = new_val
-                        col_events.append(ChangeTrainNoteEvent(self.route_id, self.direction, train_id, old_val, new_val))
-                        col_changed = True
+                    lang = self.project.metadata.get("language")
+                    old_val = copy.deepcopy(m_train.get("note"))
+                    if isinstance(val, dict):
+                        new_val = copy.deepcopy(val)
+                        if old_val != new_val:
+                            m_train["note"] = new_val
+                            col_events.append(ChangeTrainNoteEvent(self.route_id, self.direction, train_id, old_val, new_val))
+                            col_changed = True
+                    else:
+                        new_val = str(val) if val is not None else ""
+                        self.project.set_localized_text(m_train, "note", new_val, lang=lang, allow_none=False)
+                        if m_train.get("note") != old_val:
+                            col_events.append(ChangeTrainNoteEvent(self.route_id, self.direction, train_id, old_val, new_val, lang=lang))
+                            col_changed = True
 
                 elif target_kind == "station_time":
                     stop_idx = target_row_info["stop_idx"]

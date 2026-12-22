@@ -1,7 +1,8 @@
+import sys
 import copy
 import html
 import re
-from PySide6.QtCore import Qt, QModelIndex, QSize, QPoint
+from PySide6.QtCore import Qt, QModelIndex, QSize, QPoint, QEvent
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView, QDialog, QVBoxLayout, QHBoxLayout, QPushButton, QGroupBox, QLineEdit,
@@ -66,7 +67,7 @@ class TrainPicker(QDialog):
             # 列車情報を構築 (列車番号、種別、始発駅時刻)
             num = m_train.get("train_number") or "(番号なし)"
             tt = project.train_types.get(m_train.get("train_type_id"))
-            tt_color = tt.get("main_color", "#333333") if tt else "#333333"
+            tt_color = tt.get("primary_color", "#333333") if tt else "#333333"
 
             first_stop = next((s for s in m_train.get("stops", []) if s.get("departure_time")), None)
             # 始発時刻が編集対象列車の終着時刻より前の場合は除外
@@ -74,13 +75,13 @@ class TrainPicker(QDialog):
                 if first_stop["departure_time"] < min_departure_time:
                     continue
 
-            tt_short = (tt.get("train_type_short_name") or tt.get("train_type_name") or "") if tt else ""
+            tt_short = (project.get_localized_text(tt.get("train_type_short_name")) or self.project.get_localized_text(tt.get("train_type_name")) or "") if tt else ""
             tt_display = f"<span style='color: {tt_color}'>{tt_short}</span>"
 
             if first_stop:
                 seid = first_stop.get("station_entry_id")
                 sid = getattr(project, "station_entry_to_station_id", {}).get(seid, first_stop.get("station_id"))
-                s_name = project.stations.get(sid, {}).get("station_name", sid or "")
+                s_name = project.get_localized_text(project.stations.get(sid, {}).get("station_name"), default=sid or "")
                 display_text = f"{num} {tt_display} <span style='color: #666666'>({s_name} {first_stop['departure_time'][:5]}発)</span>"
                 search_text = f"{num} {tt_short} {s_name}"
             else:
@@ -143,7 +144,7 @@ class SeparateTrainByDiagramDialog(QDialog):
         train_number = m_train.get("train_number") or "(番号なし)"
         tt_id = m_train.get("train_type_id")
         tt = project.train_types.get(tt_id) if tt_id else None
-        main_color = tt.get("main_color", "#333333") if tt else "#333333"
+        primary_color = tt.get("primary_color", "#333333") if tt else "#333333"
         active_diagram_ids = m_train.get("_diagram_ids", [])
 
         layout = QVBoxLayout(self)
@@ -156,7 +157,7 @@ class SeparateTrainByDiagramDialog(QDialog):
         layout.addWidget(desc_label)
 
         train_label = QLabel(
-            f'対象列車の列車番号: <span style="color: {main_color}; font-weight: bold;">{html.escape(train_number)}</span>'
+            f'対象列車の列車番号: <span style="color: {primary_color}; font-weight: bold;">{html.escape(train_number)}</span>'
         )
         layout.addWidget(train_label)
 
@@ -213,7 +214,7 @@ class SeparateTrainByDiagramDialog(QDialog):
             if did not in active_diagram_ids:
                 continue
             diag = project.diagrams.get(did, {})
-            item = QListWidgetItem(diag.get("diagram_name", did))
+            item = QListWidgetItem(project.get_localized_text(diag.get("diagram_name"), default=did))
             item.setData(Qt.UserRole, did)
             if did == current_diagram_id:
                 item_font = item.font()
@@ -340,7 +341,7 @@ class DiagramPicker(QDialog):
         for did in project.diagrams_order:
             diag = project.diagrams[did]
             bg_color = diag.get("background_color", "#ffffff")
-            cb = QCheckBox(diag.get("diagram_name", did))
+            cb = QCheckBox(self.project.get_localized_text(diag.get("diagram_name"), default=did))
             if did in active_diagram_ids:
                 cb.setChecked(True)
 
@@ -500,8 +501,8 @@ class TrainTypePicker(QDialog):
 
         for tt_id in self.project.train_types_order:
             tt = self.project.train_types[tt_id]
-            name, train_name = tt.get("train_type_name", ""), tt.get("train_name")
-            color, bg_color = tt.get("main_color", "#333333"), tt.get("background_color", "#ffffff")
+            name, train_name = self.project.get_localized_text(tt.get("train_type_name")), self.project.get_localized_text(tt.get("train_name"))
+            color, bg_color = tt.get("primary_color", "#333333"), tt.get("timetable_background_color", "#ffffff")
             display_name = f"{name} {train_name}" if train_name else name
             item = QListWidgetItem(f"<span style='color: {color};'>{display_name}</span>")
             item.setData(Qt.UserRole, tt_id)
@@ -565,7 +566,7 @@ class OperationItemWidget(QWidget):
         operation_groups_order = diagram.get("operation_groups_order", [])
         for og_id in operation_groups_order:
             og = operation_groups[og_id]
-            self.group_combo.addItem(og.get("operation_group_name", og_id), og_id)
+            self.group_combo.addItem(self.dialog.project.get_localized_text(og.get("operation_group_name"), default=og_id), og_id)
         group_layout.addWidget(self.group_combo)
 
         # 2行目: 「運用」を選択するコンボボックス
@@ -854,8 +855,9 @@ class OperationPickerDialog(QDialog):
 
 # 番線を選択するためのポップアップダイアログ
 class TrackPicker(QDialog):
-    def __init__(self, parent, station_data, current_track_id=None):
+    def __init__(self, parent, project, station_data, current_track_id=None):
         super().__init__(parent, Qt.Popup)
+        self.project = project
         self.selected_id = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -873,7 +875,7 @@ class TrackPicker(QDialog):
         order = station_data.get("tracks_order", [])
         for tid in order:
             track = tracks.get(tid, {})
-            track_name = track.get("track_name") or tid
+            track_name = self.project.get_localized_text(track.get("track_name"), default=tid)
             item = QListWidgetItem(track_name)
             item.setData(Qt.UserRole, tid)
             self.list_widget.addItem(item)
@@ -991,7 +993,7 @@ class SubsequentTrainDialog(QDialog):
         route_combo = QComboBox()
         for rid in self.project.routes_order:
             r = self.project.routes[rid]
-            route_combo.addItem(r.get("route_name", rid), rid)
+            route_combo.addItem(self.project.get_localized_text(r.get("route_name"), default=rid), rid)
 
         r_idx = route_combo.findData(item_data.get("route_id"))
         if r_idx >= 0:
@@ -1087,7 +1089,7 @@ class SubsequentTrainDialog(QDialog):
             last_stop = timed_stops[-1]
             min_dep_time = last_stop.get("arrival_time") or last_stop.get("departure_time")
 
-        picker = TrainPicker(button, self.project, self.diagram_id, 
+        picker = TrainPicker(button, self.project, self.diagram_id,
                              item["route_id"], item["direction"], excluded_ids,
                              item.get("train_id"), min_departure_time=min_dep_time)
 
@@ -1126,7 +1128,7 @@ class SubsequentTrainDialog(QDialog):
     def _get_train_display_info(self, identifier):
         """列車IDに基づき、ボタンに表示する情報を取得する"""
         route_id, direction, train_id = identifier.get("route_id"), identifier.get("direction"), identifier.get("train_id")
-        if not all([route_id, direction, train_id]): 
+        if not all([route_id, direction, train_id]):
             return "<span style='color: #888888;'>列車を選択してください</span>"
 
         route = self.project.routes.get(route_id)
@@ -1140,7 +1142,7 @@ class SubsequentTrainDialog(QDialog):
         num = m_train.get("train_number") or "(番号なし)"
         tt = self.project.train_types.get(m_train.get("train_type_id"))
         tt_color = tt.get("main_color", "#333333") if tt else "#333333"
-        tt_short = (tt.get("train_type_short_name") or tt.get("train_type_name") or "") if tt else ""
+        tt_short = (self.project.get_localized_text(tt.get("train_type_short_name")) or self.project.get_localized_text(tt.get("train_type_name")) or "") if tt else ""
         tt_display = f"<span style='color: {tt_color};'>{tt_short}</span>"
 
         # 始発駅と時刻
@@ -1148,7 +1150,7 @@ class SubsequentTrainDialog(QDialog):
         if first_stop:
             seid = first_stop.get("station_entry_id")
             sid = getattr(self.project, "station_entry_to_station_id", {}).get(seid, first_stop.get("station_id"))
-            s_name = self.project.stations.get(sid, {}).get("station_name", sid or "")
+            s_name = self.project.get_localized_text(self.project.stations.get(sid, {}).get("station_name"), default=sid or "")
             return f"{num} {tt_display} <span style='color: #666666;'>({s_name} {first_stop['departure_time'][:5]}発)</span>"
         return f"{num} {tt_display}"
 
@@ -1156,8 +1158,14 @@ class SubsequentTrainDialog(QDialog):
 # 備考編集ポップアップ
 class NotePopup(QDialog):
     def __init__(self, parent, initial_text):
-        super().__init__(parent, Qt.Popup)
+        self._is_windows = sys.platform.startswith("win")
+
+        if self._is_windows:
+            super().__init__(parent, Qt.Tool | Qt.FramelessWindowHint) # Windows環境ではQt.Popupの指定によりIME動作不全となることがあるため使用しない
+        else:
+            super().__init__(parent, Qt.Popup)
         self.setFixedSize(200, 200)
+        self._target_pos = None
         self.setStyleSheet("QDialog { border: 1px solid #dddddd; }")
 
         layout = QVBoxLayout(self)
@@ -1186,6 +1194,27 @@ class NotePopup(QDialog):
         btn_layout.addWidget(self.cancel_btn)
 
         layout.addLayout(btn_layout)
+
+    def exec_at(self, global_pos):
+        # 指定したスクリーン座標に表示して exec() を実行する
+        self._target_pos = global_pos
+        if not self._is_windows:
+            self.move(global_pos)
+        return self.exec()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+
+        # Windows (Qt.Tool) の場合は showEvent 内で位置を確定させ、アクティブ化する
+        if self._is_windows:
+            if self._target_pos is not None:
+                self.setAttribute(Qt.WA_Moved, True)
+                self.move(self._target_pos)
+            self.activateWindow()
+
+        # 表示時にウィンドウをアクティブ化し、テキストボックスにフォーカスを当てる
+        self.activateWindow()
+        self.text_edit.setFocus()
 
     def get_text(self):
         return self.text_edit.toPlainText()
@@ -1280,7 +1309,7 @@ def split_train_at_cell(parent, model, index, target_cols=None):
         return
 
     # 分割を実行するか確認
-    station_name = model.project.stations.get(station_id, {}).get("station_name", station_id)
+    station_name = model.project.get_localized_text(model.project.stations.get(station_id, {}).get("station_name"), default=station_id)
     confirm_msg = (
         f"{station_name}でこの列車を分割しますか？"
         if len(splittable_trains) == 1
@@ -1784,7 +1813,7 @@ def add_empty_trains(model, cols: List[int], side: str):
             "train_number": "",
             "train_type_id": None,
             "named_train_number": None,
-            "note": "",
+            "note": {},
             "stops": [],
             "_diagram_ids": [model.diagram_id]
         }

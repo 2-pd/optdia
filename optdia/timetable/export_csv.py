@@ -10,9 +10,9 @@ class ExportCsvSettingsDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("エクスポートオプション")
         self.resize(320, 480)
-        
+
         layout = QVBoxLayout(self)
-        
+
         # チェックボックスの定義
         self.chk_in_service_only = QCheckBox("営業列車以外も出力する", self)
         self.chk_split_station = QCheckBox("発/着の区別を駅名とは別の列に出力", self)
@@ -29,7 +29,7 @@ class ExportCsvSettingsDialog(QDialog):
         self.chk_include_pass = QCheckBox("通過・運転停車の時刻も出力する", self)
         self.chk_show_seconds = QCheckBox("発着時刻は秒まで出力する", self)
         self.chk_over24 = QCheckBox("24時以降の時刻表記を使用する", self)
-        
+
         # デフォルトのチェック状態
         self.chk_in_service_only.setChecked(True)
         self.chk_split_station.setChecked(False)
@@ -46,7 +46,7 @@ class ExportCsvSettingsDialog(QDialog):
         self.chk_include_pass.setChecked(True)
         self.chk_show_seconds.setChecked(False)
         self.chk_over24.setChecked(True)
-        
+
         # レイアウトへの追加
         layout.addWidget(self.chk_in_service_only)
         layout.addWidget(self.chk_split_station)
@@ -63,19 +63,19 @@ class ExportCsvSettingsDialog(QDialog):
         layout.addWidget(self.chk_include_pass)
         layout.addWidget(self.chk_show_seconds)
         layout.addWidget(self.chk_over24)
-        
+
         # ボタン (OK / キャンセル)
         btn_layout = QHBoxLayout()
         self.btn_ok = QPushButton("OK", self)
         self.btn_ok.setProperty("class", "ok_button")
         self.btn_cancel = QPushButton("キャンセル", self)
-        
+
         self.btn_ok.clicked.connect(self.accept)
         self.btn_cancel.clicked.connect(self.reject)
-        
+
         btn_layout.addWidget(self.btn_ok)
         btn_layout.addWidget(self.btn_cancel)
-        
+
         layout.addLayout(btn_layout)
 
 
@@ -147,7 +147,7 @@ def _get_terminal_station_name_for_export(m_train, project):
     eid = last_stop.get("station_entry_id")
     sid = getattr(project, "station_entry_to_station_id", {}).get(eid) or last_stop.get("station_id")
     station_data = project.stations.get(sid, {})
-    return station_data.get("station_name", sid or "")
+    return project.get_localized_text(station_data.get("station_name"), default=sid or "")
 
 
 def _resolve_destination_for_export(d_train, m_train, project, diagram_id, depth=0, force_single=False):
@@ -161,7 +161,7 @@ def _resolve_destination_for_export(d_train, m_train, project, diagram_id, depth
     - 最終的に行き先が解決できない場合は終着駅名を返す。
     Returns: destination_string (str)
     """
-    dest = d_train.get("destination")
+    dest = project.get_localized_text(d_train.get("destination"))
     if dest:
         return dest
 
@@ -206,16 +206,16 @@ def export_timetable_to_csv(parent_window):
     if hasattr(parent_window, "right_stack") and hasattr(parent_window, "timetable_content_stack"):
         if parent_window.right_stack.currentIndex() == 0 and parent_window.timetable_content_stack.currentIndex() == 0:
             is_displayed = True
-            
+
     # モデルおよびroute_id / diagram_idの確認
     model = getattr(parent_window, "timetable_model", None)
     if not model or not model.route_id or not model.diagram_id:
         is_displayed = False
-        
+
     if not is_displayed:
         QMessageBox.warning(parent_window, "警告", "エクスポート対象の時刻表が表示されていません")
         return
-        
+
     # 2. ファイル保存ダイアログを表示
     filepath, _ = QFileDialog.getSaveFileName(
         parent_window,
@@ -225,12 +225,12 @@ def export_timetable_to_csv(parent_window):
     )
     if not filepath:
         return
-        
+
     # 3. エクスポート設定ダイアログを表示
     dialog = ExportCsvSettingsDialog(parent_window)
     if dialog.exec() != QDialog.Accepted:
         return
-        
+
     # 4. エクスポート処理
     try:
         project = model.project
@@ -267,9 +267,9 @@ def export_timetable_to_csv(parent_window):
                 if not (train_type and train_type.get("is_in_service") is True):
                     continue
             valid_cols.append((col, train_id))
-                
+
         rows_to_export = []
-        
+
         # ヘッダー行定義 (行インデックス、ラベル、出力フラグ)
         header_configs = [
             (0, "列車番号", dialog.chk_train_number.isChecked()),
@@ -280,7 +280,7 @@ def export_timetable_to_csv(parent_window):
             (5, "号数", dialog.chk_named_number.isChecked()),
             (6, "行き先", dialog.chk_destination.isChecked()),
         ]
-        
+
         # 1. 共通ヘッダー行の追加
         for row_idx, label, is_checked in header_configs:
             if is_checked:
@@ -294,7 +294,7 @@ def export_timetable_to_csv(parent_window):
                         # 行き先行：連続する列車の行き先を反映する
                         d_train = d_trains.get(train_id, {})
                         m_train = m_trains.get(train_id, {})
-                        raw_dest = d_train.get("destination")
+                        raw_dest = project.get_localized_text(d_train.get("destination"))
                         if raw_dest:
                             val = raw_dest
                         else:
@@ -303,14 +303,14 @@ def export_timetable_to_csv(parent_window):
                         val = model.data(model.index(row_idx, col_idx), Qt.DisplayRole) or ""
                     row_data.append(val)
                 rows_to_export.append(row_data)
-                
+
         # 2. 駅時刻行の追加
         num_headers = len(model.row_headers)
         num_stations = len(model.station_rows)
         for i in range(num_stations):
             station_row = model.station_rows[i]
             row_idx = num_headers + i
-            
+
             row_data = []
             if split_station:
                 # 1列目に駅名、2列目に「着」「発」または空欄
@@ -327,7 +327,7 @@ def export_timetable_to_csv(parent_window):
                 row_data.extend([name, distinction])
             else:
                 row_data.append(station_row["name"])
-                
+
             for col_idx, train_id in valid_cols:
                 m_train = m_trains.get(train_id, {})
 
@@ -366,7 +366,7 @@ def export_timetable_to_csv(parent_window):
 
                 row_data.append(val)
             rows_to_export.append(row_data)
-            
+
         # 3. 連続する列車行の追加
         num_rows_before_footer = num_headers + num_stations
         if dialog.chk_subsequent.isChecked():
@@ -392,7 +392,7 @@ def export_timetable_to_csv(parent_window):
                                 train_nums.append(num)
                 row_data.append(" ".join(train_nums))
             rows_to_export.append(row_data)
-            
+
         # 4. 備考行の追加
         if dialog.chk_note.isChecked():
             row_idx = num_rows_before_footer + 1
@@ -406,12 +406,12 @@ def export_timetable_to_csv(parent_window):
                 val = model.data(model.index(row_idx, col_idx), Qt.DisplayRole) or ""
                 row_data.append(val.replace("\n", " "))
             rows_to_export.append(row_data)
-            
+
         # CSVファイルへの書き出し (UTF-8 with BOM)
         with open(filepath, "w", newline="", encoding="utf-8-sig") as f:
             writer = csv.writer(f)
             writer.writerows(rows_to_export)
-            
+
         QMessageBox.information(parent_window, "情報", "CSVエクスポートが完了しました。")
     except Exception as e:
         QMessageBox.critical(parent_window, "エラー", f"CSVエクスポート中にエラーが発生しました:\n{e}")

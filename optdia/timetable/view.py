@@ -618,8 +618,9 @@ class TimetableView(QTableView):
                 elif row == 6:  # 行き先
                     old_val = d_train.get("destination")
                     if old_val is not None:
+                        lang = model.project.metadata.get("language")
+                        col_events.append(ChangeTrainDestinationEvent(model.route_id, model.direction, train_id, model.diagram_id, old_val, None, lang=lang))
                         d_train["destination"] = None
-                        col_events.append(ChangeTrainDestinationEvent(model.route_id, model.direction, train_id, model.diagram_id, old_val, None))
                         col_changed = True
 
                 elif row == footer_subsequent_row:  # 連続する列車
@@ -631,10 +632,11 @@ class TimetableView(QTableView):
                         col_changed = True
 
                 elif row == footer_note_row:  # 備考
-                    old_note = m_train.get("note", "")
-                    if old_note != "":
-                        m_train["note"] = ""
-                        col_events.append(ChangeTrainNoteEvent(model.route_id, model.direction, train_id, old_note, ""))
+                    old_note = m_train.get("note")
+                    if old_note and model.project.get_localized_text(old_note) != "":
+                        lang = model.project.metadata.get("language")
+                        col_events.append(ChangeTrainNoteEvent(model.route_id, model.direction, train_id, old_note, {}, lang=lang))
+                        m_train["note"] = {}
                         col_changed = True
 
                 elif num_headers <= row < footer_subsequent_row:  # 駅行

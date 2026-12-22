@@ -39,7 +39,7 @@ class HistoryManager(QObject):
         if not self.can_undo():
             return False
         events = self.undo_stack.pop()
-        
+
         # 実行可否の検証
         try:
             for event in reversed(events):

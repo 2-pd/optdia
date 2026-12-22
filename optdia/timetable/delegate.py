@@ -1,4 +1,4 @@
-from PySide6.QtCore import Qt, QEvent, QTimer, QRect
+from PySide6.QtCore import Qt, QEvent, QTimer, QRect, QPoint
 from PySide6.QtGui import QColor, QPen, QFont
 from PySide6.QtWidgets import (
     QStyledItemDelegate, QStyleOptionViewItem, QApplication, QStyle, QLineEdit, QAbstractItemDelegate, QDialog
@@ -327,20 +327,21 @@ class TimetableDelegate(QStyledItemDelegate):
         route = model.project.routes.get(model.route_id)
         train_key = "inbound_trains" if model.direction == "inbound" else "outbound_trains"
         m_train = route.get(train_key, {}).get(train_id, {})
-        current_note = m_train.get("note", "")
+        current_note = model.project.get_localized_text(m_train.get("note"))
 
         picker = NotePopup(widget, current_note)
         rect = widget.visualRect(index)
         pos = widget.viewport().mapToGlobal(rect.topLeft())
-        # セルの上側に表示されるよう、ポップアップの高さ(200px)分Y座標を引く
-        picker.move(pos.x(), pos.y() - 200)
 
-        if picker.exec() == QDialog.Accepted:
+        # セルの上側に表示されるよう、ポップアップの高さ(200px)分Y座標を引く
+        if picker.exec_at(pos - QPoint(0, 200)) == QDialog.Accepted:
             new_note = picker.get_text()
             model.setData(index, new_note, Qt.EditRole)
 
     def _is_track_editable(self, index, model):
         row_idx = index.row() - len(model.row_headers)
+        if not (0 <= row_idx < len(model.station_rows)):
+            return False
         row_def = model.station_rows[row_idx]
         config = model.full_stop_configs[row_def["stop_idx"]]
         station_id = config.get("station_id") or getattr(model.project, "station_entry_to_station_id", {}).get(config.get("station_entry_id"))
@@ -365,7 +366,7 @@ class TimetableDelegate(QStyledItemDelegate):
         stop = next((s for s in m_train.get("stops", []) if s.get("stop_idx") == row_def["stop_idx"]), None)
         current_track_id = stop.get("track_id") if stop else None
 
-        picker = TrackPicker(widget, station_data, current_track_id)
+        picker = TrackPicker(widget, model.project, station_data, current_track_id)
         # 表示位置をセルの左下に合わせる
         rect = widget.visualRect(index)
         pos = widget.viewport().mapToGlobal(rect.bottomLeft())

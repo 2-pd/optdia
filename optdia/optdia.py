@@ -647,7 +647,7 @@ class MainWindow(QMainWindow):
         self.route_list_widget.clear()
         for rid in self.project.routes_order:
             route = self.project.routes[rid]
-            item = QListWidgetItem(route.get("route_name", rid))
+            item = QListWidgetItem(self.project.get_localized_text(route.get("route_name"), default=rid))
             item.setIcon(QIcon(':/assets/route.png'))
             item.setData(Qt.UserRole, rid)
             self.route_list_widget.addItem(item)
@@ -657,7 +657,7 @@ class MainWindow(QMainWindow):
         self.diagram_list_widget.clear()
         for did in self.project.diagrams_order:
             diag = self.project.diagrams[did]
-            item = QListWidgetItem(diag.get("diagram_name", did))
+            item = QListWidgetItem(self.project.get_localized_text(diag.get("diagram_name"), default=did))
             item.setIcon(QIcon(':/assets/dia.png'))
             item.setData(Qt.UserRole, did)
             self.diagram_list_widget.addItem(item)
@@ -745,8 +745,9 @@ class MainWindow(QMainWindow):
         base_app_title = f"{APP_NAME} v{__version__}"
 
         # railroad_name が設定されていればそれを優先
-        if self.project.metadata.get("railroad_name"):
-            project_display_name = self.project.metadata["railroad_name"]
+        railroad_name = self.project.get_localized_text(self.project.metadata.get("railroad_name"))
+        if railroad_name:
+            project_display_name = railroad_name
         else:
             project_display_name = os.path.basename(self.filepath) if self.filepath else "路線系統名未設定"
 
@@ -1052,12 +1053,12 @@ class MainWindow(QMainWindow):
 
     def _on_import_csv(self):
         """時刻表をCSVからインポートする"""
-        from dialogs.import_csv import import_timetable_from_csv
+        from timetable.import_csv import import_timetable_from_csv
         import_timetable_from_csv(self)
 
     def _on_export_csv(self):
         """時刻表をCSVにエクスポートする"""
-        from dialogs.export_csv import export_timetable_to_csv
+        from timetable.export_csv import export_timetable_to_csv
         export_timetable_to_csv(self)
 
     def _save_project_to_path(self, filepath: str) -> bool:
@@ -1444,7 +1445,7 @@ class MainWindow(QMainWindow):
             self.op_group_combo.setEnabled(True)
             for og_id in op_groups_order:
                 og = op_groups.get(og_id, {})
-                og_name = og.get("operation_group_name", "")
+                og_name = self.project.get_localized_text(og.get("operation_group_name"))
                 self.op_group_combo.addItem(og_name, og_id)
 
             # 以前選択していたIDがあれば再選択
@@ -1484,14 +1485,14 @@ class MainWindow(QMainWindow):
                     op = operations.get(op_id, {})
                     op_num = op.get("operation_number", "")
                     car_count = op.get("car_count", 0)
-                    start_loc = op.get("start_location", "")
+                    start_loc = self.project.get_localized_text(op.get("start_location"))
                     if not start_loc:
                         start_loc = "？"
-                    start_track = op.get("start_track")
-                    end_loc = op.get("end_location", "")
+                    start_track = self.project.get_localized_text(op.get("start_track"))
+                    end_loc = self.project.get_localized_text(op.get("end_location"))
                     if not end_loc:
                         end_loc = "？"
-                    end_track = op.get("end_track")
+                    end_track = self.project.get_localized_text(op.get("end_track"))
 
                     # 出庫表示: 出庫場所名 (発着番線等があれば空白区切りで付加)
                     start_text = f"{start_loc}<span style='font-size: 10px; color: gray;'>({start_track})</span>".strip() if start_track else start_loc
@@ -1528,7 +1529,7 @@ class MainWindow(QMainWindow):
                     item_layout.setContentsMargins(0, 0, 0, 0)
                     item_layout.setSpacing(0)
 
-                    main_color = op.get("main_color", "#ffffff")
+                    main_color = op.get("background_color", "#ffffff")
 
                     # 左側ラベル: 1行目 運用番号 (14px), 2行目 所定両数 (12px, グレー)
                     left_label = QLabel(f"<b style='font-size: 14px; text-decoration: underline;'>{op_num}</b><br/><span style='font-size: 12px; color: gray;'>({car_count}両)</span>")
@@ -1644,7 +1645,7 @@ class MainWindow(QMainWindow):
         # 選択肢2以降: プロジェクトデータに登録されている各路線
         for lid in self.project.lines_order:
             line = self.project.lines.get(lid, {})
-            line_name = line.get("line_name", lid)
+            line_name = self.project.get_localized_text(line.get("line_name"), default=lid)
             self.diagram_line_combo.addItem(line_name, lid)
 
         # 以前選択していた値があれば再選択
@@ -1964,8 +1965,8 @@ class MainWindow(QMainWindow):
 
         for ttid in self.project.train_types_order:
             tt = self.project.train_types.get(ttid, {})
-            tt_name = tt.get("train_type_name", ttid)
-            t_name = tt.get("train_name")
+            tt_name = self.project.get_localized_text(tt.get("train_type_name"), default=ttid)
+            t_name = self.project.get_localized_text(tt.get("train_name"))
             display_text = f"{tt_name} {t_name}" if t_name else tt_name
 
             cb = QCheckBox(display_text)
@@ -2006,7 +2007,7 @@ class MainWindow(QMainWindow):
             self.filter_op_group_combo.setEnabled(True)
             for og_id in op_groups_order:
                 og = op_groups.get(og_id, {})
-                og_name = og.get("operation_group_name", "")
+                og_name = self.project.get_localized_text(og.get("operation_group_name"))
                 self.filter_op_group_combo.addItem(og_name, og_id)
 
             idx = self.filter_op_group_combo.findData(current_og_id)
