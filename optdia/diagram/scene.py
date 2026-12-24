@@ -514,11 +514,16 @@ class DiagramScene(QGraphicsScene):
             eid = stop.get("station_entry_id")
             matched = None
             for st in stations_data:
-                if (st.get("segment_id") == seg_id or seg_id in st.get("alt_segment_ids", set())) and (
-                    st.get("station_entry_id") == eid or eid in st.get("alt_station_entry_ids", set())
-                ):
-                    matched = st
-                    break
+                if target_segment_ids is not None:
+                    if st.get("station_entry_id") == eid or eid in st.get("alt_station_entry_ids", set()):
+                        matched = st
+                        break
+                else:
+                    match_seg = (st.get("segment_id") == seg_id or seg_id in st.get("alt_segment_ids", set()))
+                    match_eid = (st.get("station_entry_id") == eid or eid in st.get("alt_station_entry_ids", set()))
+                    if match_seg and match_eid:
+                        matched = st
+                        break
             if matched is None:
                 continue
 
@@ -715,7 +720,7 @@ class DiagramScene(QGraphicsScene):
 
                     sid = st_info.get("station_id")
                     st_obj = self.project.stations.get(sid, {})
-                    st_name = st_obj.get("station_name", sid)
+                    st_name = self.project.get_localized_text(st_obj.get("station_name"), default=sid)
                     tracks_dict = st_obj.get("tracks", {})
                     tracks_order = st_obj.get("tracks_order", [])
                     if not tracks_order and isinstance(tracks_dict, dict):
@@ -733,7 +738,7 @@ class DiagramScene(QGraphicsScene):
                             station_y_bottom = base_y + num_tracks * 10.0
                             for k, trk_id in enumerate(tracks_order):
                                 trk_info = tracks_dict.get(trk_id, {}) if isinstance(tracks_dict, dict) else {}
-                                trk_short = trk_info.get("track_short_name", trk_id)
+                                trk_short = self.project.get_localized_text(trk_info.get("track_short_name"), default=trk_id)
                                 track_center_y = base_y + k * 10.0 + 5.0
                                 stations_data.append({
                                     "station_entry_id": eid,
@@ -797,7 +802,7 @@ class DiagramScene(QGraphicsScene):
                     return None
 
                 st_obj = self.project.stations.get(sid, {})
-                st_name = st_obj.get("station_name", sid)
+                st_name = self.project.get_localized_text(st_obj.get("station_name"), default=sid)
                 tracks_dict = st_obj.get("tracks", {})
                 tracks_order = st_obj.get("tracks_order", [])
                 if not tracks_order and isinstance(tracks_dict, dict):
@@ -815,7 +820,7 @@ class DiagramScene(QGraphicsScene):
                         station_y_bottom = base_y + num_tracks * 10.0
                         for k, trk_id in enumerate(tracks_order):
                             trk_info = tracks_dict.get(trk_id, {}) if isinstance(tracks_dict, dict) else {}
-                            trk_short = trk_info.get("track_short_name", trk_id)
+                            trk_short = self.project.get_localized_text(trk_info.get("track_short_name"), default=trk_id)
                             track_center_y = base_y + k * 10.0 + 5.0
                             stations_data.append({
                                 "station_entry_id": eid,
@@ -1568,7 +1573,7 @@ class DiagramScene(QGraphicsScene):
 
         # 発着番線占有表用の線分を描画
         tt = self.project.train_types.get(tt_id) if (self.project and tt_id) else None
-        main_color = tt.get("main_color", "#333333") if tt else "#333333"
+        main_color = tt.get("primary_color", "#333333") if tt else "#333333"
 
         # 水平線分: 2px実線 (列車の種別色)
         pen_horizontal = QPen(QColor(main_color), 2.0, Qt.SolidLine)
@@ -1697,7 +1702,7 @@ class DiagramScene(QGraphicsScene):
                             path_items.append(p_item)
 
                     tt = self.project.train_types.get(tt_id) if (self.project and tt_id) else None
-                    main_color = tt.get("main_color", "#333333") if tt else "#333333"
+                    main_color = tt.get("primary_color", "#333333") if tt else "#333333"
 
                     # 水平線分: 2px実線 (列車の種別色)
                     pen_horizontal = QPen(QColor(main_color), 2.0, Qt.SolidLine)
@@ -1807,7 +1812,7 @@ class DiagramScene(QGraphicsScene):
         # 文字色の取得
         tt_id = train.get("train_type_id")
         tt = self.project.train_types.get(tt_id) if (self.project and tt_id) else None
-        main_color = tt.get("main_color", "#333333") if tt else "#333333"
+        main_color = tt.get("primary_color", "#333333") if tt else "#333333"
 
         font = QFont()
         font.setPixelSize(12)
@@ -1865,7 +1870,7 @@ class DiagramScene(QGraphicsScene):
     def _create_train_pen(self, train_type_id, weight_override=None):
         tt = self.project.train_types.get(train_type_id) if (self.project and train_type_id) else None
         if tt:
-            color_str = tt.get("main_color", "#333333")
+            color_str = tt.get("primary_color", "#333333")
             weight_str = tt.get("line_weight", "normal")
             style_str = tt.get("line_style", "solid")
         else:
@@ -2207,7 +2212,7 @@ class DiagramScene(QGraphicsScene):
                                                     "origin_track": orig_trk,
                                                     "destination_track": dest_trk,
                                                     "shunting_time": sh.get("shunting_time"),
-                                                    "note": sh.get("note", ""),
+                                                    "note": self.project.get_localized_text(sh.get("note")),
                                                 })
                                             stages.append((x_sh, orig_trk, dest_trk, sh_src))
 
@@ -2400,7 +2405,7 @@ class DiagramScene(QGraphicsScene):
                                                     "origin_track": orig_trk,
                                                     "destination_track": dest_trk,
                                                     "shunting_time": sh.get("shunting_time"),
-                                                    "note": sh.get("note", ""),
+                                                    "note": self.project.get_localized_text(sh.get("note")),
                                                 })
                                             stages.append((x_sh, orig_trk, dest_trk, sh_src))
 
@@ -2570,7 +2575,7 @@ class DiagramScene(QGraphicsScene):
                             "diagram_id": self.diagram_id,
                             "origin_track": orig_trk,
                             "destination_track": dest_trk,
-                            "note": sh.get("note", ""),
+                            "note": self.project.get_localized_text(sh.get("note")),
                         })
 
         # 5. 始発・終着運用番号ラベルの描画
@@ -2821,7 +2826,7 @@ class DiagramScene(QGraphicsScene):
         tt_id = m_train_next.get("train_type_id")
         pen_default = self._create_train_pen(tt_id, "thin")
         tt = self.project.train_types.get(tt_id) if (self.project and tt_id) else None
-        main_color = tt.get("main_color", "#333333") if tt else "#333333"
+        main_color = tt.get("primary_color", "#333333") if tt else "#333333"
 
         # 始発駅の show_track_allocation_chart 判定
         stop_next_first = info_next.get("first_stop") or {}
@@ -3030,7 +3035,7 @@ class DiagramScene(QGraphicsScene):
                     "point": pt_orig,
                     "is_shunt_orig": True,
                     "dest_track_id": dest_trk,
-                    "note": sh.get("note", ""),
+                    "note": self.project.get_localized_text(sh.get("note")),
                     "source": {
                         "type": "shunting_origin",
                         "diagram_id": self.diagram_id,
@@ -3096,7 +3101,7 @@ class DiagramScene(QGraphicsScene):
                                 "diagram_id": self.diagram_id,
                                 "origin_track": stg_a.get("track_id"),
                                 "destination_track": stg_b.get("track_id"),
-                                "note": stg_a.get("note", ""),
+                                "note": self.project.get_localized_text(stg_a.get("note")),
                             })
                 else:
                     # 時間間隔を伴う移動 (終着〜入換、入換間、入換〜始発)
@@ -3198,7 +3203,7 @@ class DiagramScene(QGraphicsScene):
 
             tt_id = m_train.get("train_type_id")
             tt = self.project.train_types.get(tt_id) if (self.project and tt_id) else None
-            main_color = tt.get("main_color", "#333333") if tt else "#333333"
+            main_color = tt.get("primary_color", "#333333") if tt else "#333333"
 
             text_item = QGraphicsSimpleTextItem(label_text)
             text_item.setFont(font)
@@ -3250,7 +3255,7 @@ class DiagramScene(QGraphicsScene):
 
             tt_id = m_train.get("train_type_id")
             tt = self.project.train_types.get(tt_id) if (self.project and tt_id) else None
-            main_color = tt.get("main_color", "#333333") if tt else "#333333"
+            main_color = tt.get("primary_color", "#333333") if tt else "#333333"
 
             text_item = QGraphicsSimpleTextItem(label_text)
             text_item.setFont(font)

@@ -111,13 +111,13 @@ class DiagramView(QGraphicsView):
             tracks = st_obj.get("tracks", {}) if isinstance(st_obj, dict) else {}
             orig_id = seg.get("origin_track", "")
             dest_id = seg.get("destination_track", "")
-            orig_name = tracks.get(orig_id, {}).get("track_name", orig_id) if isinstance(tracks, dict) else orig_id
-            dest_name = tracks.get(dest_id, {}).get("track_name", dest_id) if isinstance(tracks, dict) else dest_id
+            orig_name = project.get_localized_text(tracks.get(orig_id, {}).get("track_name"), default=orig_id) if isinstance(tracks, dict) else orig_id
+            dest_name = project.get_localized_text(tracks.get(dest_id, {}).get("track_name"), default=dest_id) if isinstance(tracks, dict) else dest_id
             op_id = seg.get("operation_id")
             diag_id = seg.get("diagram_id") or diagram_id
             op_info = project.diagrams.get(diag_id, {}).get("operations", {}).get(op_id, {}) if diag_id and op_id else {}
             op_num = op_info.get("operation_number", op_id or "")
-            note = seg.get("note", "")
+            note = project.get_localized_text(seg.get("note"))
             tooltip_text = f"{orig_name}→{dest_name}\n{op_num}\n{note}"
             QToolTip.showText(event.globalPos(), tooltip_text, self)
             return
@@ -150,7 +150,7 @@ class DiagramView(QGraphicsView):
 
                 train_number = m_train.get("train_number", "")
                 tt_id = m_train.get("train_type_id")
-                tt_short = project.train_types.get(tt_id, {}).get("train_type_short_name", "") if tt_id else ""
+                tt_short = project.get_localized_text(project.train_types.get(tt_id, {}).get("train_type_short_name")) if tt_id else ""
                 named_num = m_train.get("named_train_number")
                 named_str = f" {named_num}号" if named_num is not None else ""
 
@@ -169,7 +169,7 @@ class DiagramView(QGraphicsView):
                 car_count = d_train.get("car_count")
                 if car_count is None:
                     car_count = sum(op_car_counts)
-                note = d_train.get("note") or m_train.get("note") or ""
+                note = project.get_localized_text(d_train.get("note")) or project.get_localized_text(m_train.get("note")) or ""
 
                 tooltip_text = f"{train_number} ({tt_short}{named_str})\n{op_nums_str} {car_count}両\n{note}"
                 QToolTip.showText(event.globalPos(), tooltip_text, self)

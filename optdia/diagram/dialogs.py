@@ -237,7 +237,7 @@ class AddTrainDialog(QDialog):
                 seid = ls_item.get("station_entry_id")
                 track_id = ls_item.get("inbound_main_track" if seg_direction == "inbound" else "outbound_main_track")
                 st_obj = self.project.stations.get(sid, {})
-                s_name = st_obj.get("station_name", sid)
+                s_name = self.project.get_localized_text(st_obj.get("station_name"), default=sid)
                 show_arr = st_obj.get("show_arrival_time", False)
 
                 self.full_route_sequence.append({
@@ -283,8 +283,8 @@ class AddTrainDialog(QDialog):
         self.combo_train_type = QComboBox()
         for ttid in self.project.train_types_order:
             tt = self.project.train_types.get(ttid, {})
-            name = tt.get("train_type_name", "")
-            nickname = tt.get("train_name")
+            name = self.project.get_localized_text(tt.get("train_type_name"))
+            nickname = self.project.get_localized_text(tt.get("train_name"))
             display_text = f"{name} {nickname}" if nickname else name
             self.combo_train_type.addItem(display_text, ttid)
         type_h_layout.addWidget(self.combo_train_type, 1)
@@ -1024,7 +1024,7 @@ class AddTrainDialog(QDialog):
             "train_number": train_num,
             "train_type_id": tt_id,
             "named_train_number": named_num_val,
-            "note": "",
+            "note": {},
             "stops": stops,
             "_diagram_ids": [self.diagram_id]
         }
@@ -1619,7 +1619,7 @@ class AddShuntingOperationDialog(QDialog):
 
         # 駅名の取得
         st_obj = project.stations.get(station_id, {})
-        station_name = st_obj.get("station_name", station_id)
+        station_name = self.project.get_localized_text(st_obj.get("station_name"), default=station_id)
         self.setWindowTitle(f"{station_name}駅での構内入換を追加")
         self.resize(400, 500)
 
@@ -1741,7 +1741,7 @@ class AddShuntingOperationDialog(QDialog):
             tracks_order = list(tracks_dict.keys()) if isinstance(tracks_dict, dict) else []
         for trk_id in tracks_order:
             trk_info = tracks_dict.get(trk_id, {}) if isinstance(tracks_dict, dict) else {}
-            trk_name = trk_info.get("track_name", trk_id)
+            trk_name = self.project.get_localized_text(trk_info.get("track_name"), default=trk_id)
             combo.addItem(trk_name, trk_id)
 
         if default_track_id is not None:
@@ -1822,8 +1822,9 @@ class AddShuntingOperationDialog(QDialog):
             "shunting_time": shunting_time_str,
             "origin_track": origin_track,
             "destination_track": dest_track,
-            "note": note,
+            "note": {},
         }
+        self.project.set_localized_text(shunting_entry, "note", note)
 
         diag_ops = self.project.diagrams.get(self.diagram_id, {}).get("operations", {})
         new_shunting_time_sec = _time_to_seconds(shunting_time_str)
@@ -2210,7 +2211,7 @@ class DeleteShuntingOperationDialog(QDialog):
         st_obj = self.project.stations.get(station_id, {})
         tracks_dict = st_obj.get("tracks", {})
         trk_info = tracks_dict.get(track_id, {}) if isinstance(tracks_dict, dict) else {}
-        return trk_info.get("track_short_name", track_id)
+        return self.project.get_localized_text(trk_info.get("track_short_name"), default=track_id)
 
     def _get_operation_number(self, operation_id: str) -> str:
         """運用番号文字列を返す。取得できない場合は operation_id をそのまま返す。"""
@@ -2302,7 +2303,7 @@ class EditShuntingOperationDialog(QDialog):
 
         # 駅名の取得
         st_obj = project.stations.get(self.station_id, {})
-        station_name = st_obj.get("station_name", self.station_id)
+        station_name = self.project.get_localized_text(st_obj.get("station_name"), default=self.station_id)
         self.setWindowTitle("駅構内入換の編集")
         self.resize(440, 440)
 
@@ -2404,7 +2405,7 @@ class EditShuntingOperationDialog(QDialog):
 
         self.txt_note = QPlainTextEdit()
         self.txt_note.setMaximumHeight(80)
-        self.txt_note.setPlainText(self.shunting_entry.get("note", ""))
+        self.txt_note.setPlainText(self.project.get_localized_text(self.shunting_entry.get("note")))
         main_layout.addWidget(self.txt_note)
 
         main_layout.addStretch()
@@ -2429,7 +2430,7 @@ class EditShuntingOperationDialog(QDialog):
             tracks_order = list(tracks_dict.keys()) if isinstance(tracks_dict, dict) else []
         for trk_id in tracks_order:
             trk_info = tracks_dict.get(trk_id, {}) if isinstance(tracks_dict, dict) else {}
-            trk_name = trk_info.get("track_name", trk_id)
+            trk_name = self.project.get_localized_text(trk_info.get("track_name"), default=trk_id)
             combo.addItem(trk_name, trk_id)
 
         if default_track_id is not None:
@@ -2512,13 +2513,15 @@ class EditShuntingOperationDialog(QDialog):
 
         old_entry = copy.deepcopy(shunting_ops[self.shunting_index])
 
+        old_note = old_entry.get("note")
         new_entry = {
             "station_id": self.station_id,
             "shunting_time": shunting_time_str,
             "origin_track": origin_track,
             "destination_track": dest_track,
-            "note": note,
+            "note": copy.deepcopy(old_note) if isinstance(old_note, dict) else {},
         }
+        self.project.set_localized_text(new_entry, "note", note)
 
         shunting_ops[self.shunting_index] = new_entry
 
@@ -2713,7 +2716,7 @@ class SetTrackAllocationDialog(QDialog):
             tracks_order = list(tracks_dict.keys()) if isinstance(tracks_dict, dict) else []
         for trk_id in tracks_order:
             trk_info = tracks_dict.get(trk_id, {}) if isinstance(tracks_dict, dict) else {}
-            trk_name = trk_info.get("track_name", trk_id)
+            trk_name = self.project.get_localized_text(trk_info.get("track_name"), default=trk_id)
             combo.addItem(trk_name, trk_id)
 
         if default_track_id is not None:
