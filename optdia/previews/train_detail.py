@@ -40,6 +40,7 @@ class TrainDetailPreviewDialog(QDialog):
 
         self.setWindowTitle(f"列車 {train_number} の詳細")
         self.setFixedSize(480, 640)
+        self.setStyleSheet("QDialog { background-color: #f7f7f7; }")
 
         main_layout = QVBoxLayout(self)
         main_layout.setContentsMargins(0, 0, 0, 0)
@@ -54,6 +55,10 @@ class TrainDetailPreviewDialog(QDialog):
 
         self.chk_show_seconds = QCheckBox("秒まで表示")
         self.chk_show_pass = QCheckBox("通過時刻も表示")
+        self._hide_seconds_option = (self.project.metadata.get("time_resolution_seconds") == 60)
+        if self._hide_seconds_option:
+            self.chk_show_seconds.setChecked(False)
+            self.chk_show_seconds.setVisible(False)
         top_layout.addWidget(self.chk_show_seconds)
         top_layout.addWidget(self.chk_show_pass)
         top_layout.addStretch()
@@ -195,7 +200,7 @@ class TrainDetailPreviewDialog(QDialog):
             return time_str
 
     def _get_segment_station_info(self, route_id: str, segment_id: str, station_entry_id: str) -> str:
-        """segment_id に対応する路線のIDと色とその路線での駅エントリ(optdia_line_station_entry)の駅番号を取得する"""
+        """segment_id に対応する路線のIDと色とその路線での駅エントリ(optdia_line_station_entry)の駅番号(未設定なら路線記号)を取得する"""
         if not station_entry_id:
             return None, "#333333", ""
         route = self.project.routes.get(route_id, {})
@@ -207,10 +212,12 @@ class TrainDetailPreviewDialog(QDialog):
         if not line_id:
             return None, "#333333", ""
         line_data = self.project.lines.get(line_id, {})
+        line_symbol = str(line_data.get("line_symbol") or "")
         for entry in line_data.get("station_entries", []):
             if entry.get("station_entry_id") == station_entry_id:
-                return line_id, line_data.get("line_color", "#333333"), str(entry.get("station_number") or "")
-        return line_id, line_data.get("line_color", "#333333"), ""
+                st_num = entry.get("station_number")
+                return line_id, line_data.get("line_color", "#333333"), str(st_num) if st_num else line_symbol
+        return line_id, line_data.get("line_color", "#333333"), line_symbol
 
     def _is_forward_orientation(self, route_id: str, segment_id: str, direction: str) -> bool:
         """指定されたsegmentで当該列車が前位向き(編成の前位方向に進行する向き)かを判定する。
@@ -246,7 +253,7 @@ class TrainDetailPreviewDialog(QDialog):
             return direction == "outbound"
 
     def _update_content(self):
-        show_seconds = self.chk_show_seconds.isChecked()
+        show_seconds = False if self._hide_seconds_option else self.chk_show_seconds.isChecked()
         show_pass = self.chk_show_pass.isChecked()
 
         train_list = self._collect_related_trains()
@@ -266,8 +273,8 @@ class TrainDetailPreviewDialog(QDialog):
 
             if t_info["train_type_id"]:
                 train_type = self.project.train_types.get(t_info["train_type_id"], {})
-                train_color = train_type.get("main_color", "#333333")
-                train_type_short_name = html.escape(train_type.get("train_type_short_name", ""))
+                train_color = train_type.get("primary_color", "#333333")
+                train_type_short_name = html.escape(self.project.get_localized_text(train_type.get("train_type_short_name")))
             else:
                 train_color = "#333333"
                 train_type_short_name = "種別未設定"
@@ -299,7 +306,7 @@ class TrainDetailPreviewDialog(QDialog):
                             sum_cars += op_data.get("car_count", 0)
                         elif op_id:
                             op_nums.append(str(op_id))
-                    
+
                     if op_nums:
                         operations_str = "+".join(op_nums)
 
@@ -395,7 +402,7 @@ class TrainDetailPreviewDialog(QDialog):
             for g in grouped_stations:
                 st_id = g["station_id"]
                 st_data = self.project.stations.get(st_id, {})
-                st_name = st_data.get("station_name", st_id or "")
+                st_name = self.project.get_localized_text(st_data.get("station_name"), default=st_id or "")
 
                 stop1 = g["stop1"]
                 stop2 = g["stop2"] if g["is_double"] else g["stop1"] # 統合されていないstopではstop2にstop1と同一のデータを使用
@@ -455,6 +462,8 @@ class TrainDetailPreviewDialog(QDialog):
                 # 次のグループとのエンド交換検出のために末尾 raw インデックスを記録
                 prev_raw_end_idx = g["raw_end_idx"]
 
+                st_num_bold_style = " font-weight: bold;" if st_data.get("is_major_station") else ""
+
                 if line1_id != line2_id:
                     if effective_stop_type == 0:
                         # stop_typeが0の駅では到着時刻を表示せずに発車時刻は半角丸括弧で囲んで表示
@@ -462,12 +471,12 @@ class TrainDetailPreviewDialog(QDialog):
                         station_rows_html.append(f"""
                             <tr style="{row_style}">
                                 <td width="30" rowspan="2"></td>
-                                <td width="40" style="background-color: {seg1_color}; padding: 0;" class="station_number_cell">{html.escape(st_num1)}</td>
+                                <td width="40" style="background-color: {seg1_color}; padding: 0;{st_num_bold_style}" class="station_number_cell">{html.escape(st_num1)}</td>
                                 <td width="70" rowspan="2" align="center">{html.escape(dep_display)}</td>
                                 <td width="330" rowspan="2">{html.escape(st_name)}</td>
                             </tr>
                             <tr style="{row_style}">
-                                <td width="40" style="background-color: {seg2_color}; padding: 0;" class="station_number_cell">{html.escape(st_num2)}</td>
+                                <td width="40" style="background-color: {seg2_color}; padding: 0;{st_num_bold_style}" class="station_number_cell">{html.escape(st_num2)}</td>
                             </tr>
                         """)
                     else:
@@ -478,24 +487,24 @@ class TrainDetailPreviewDialog(QDialog):
                             station_rows_html.append(f"""
                                 <tr style="{row_style}">
                                     <td width="30" rowspan="2"></td>
-                                    <td width="40" style="background-color: {seg1_color}; padding: 0;" class="station_number_cell">{html.escape(st_num1)}</td>
+                                    <td width="40" style="background-color: {seg1_color}; padding: 0;{st_num_bold_style}" class="station_number_cell">{html.escape(st_num1)}</td>
                                     <td width="70" rowspan="2" align="center">{html.escape(single_time)}</td>
                                     <td width="330" rowspan="2">{html.escape(st_name)}</td>
                                 </tr>
                                 <tr style="{row_style}">
-                                    <td width="40" style="background-color: {seg2_color}; padding: 0;" class="station_number_cell">{html.escape(st_num2)}</td>
+                                    <td width="40" style="background-color: {seg2_color}; padding: 0;{st_num_bold_style}" class="station_number_cell">{html.escape(st_num2)}</td>
                                 </tr>
                             """)
                         else:
                             station_rows_html.append(f"""
                                 <tr style="{row_style}">
                                     <td width="30" rowspan="2"></td>
-                                    <td width="40" style="background-color: {seg1_color}; padding: 0;" class="station_number_cell">{html.escape(st_num1)}</td>
+                                    <td width="40" style="background-color: {seg1_color}; padding: 0;{st_num_bold_style}" class="station_number_cell">{html.escape(st_num1)}</td>
                                     <td width="70" align="center" style="padding: 0 5px;">{html.escape(arr_formatted)}</td>
                                     <td width="330" rowspan="2">{html.escape(st_name)}</td>
                                 </tr>
                                 <tr style="{row_style}">
-                                    <td width="40" style="background-color: {seg2_color}; padding: 0;" class="station_number_cell">{html.escape(st_num2)}</td>
+                                    <td width="40" style="background-color: {seg2_color}; padding: 0;{st_num_bold_style}" class="station_number_cell">{html.escape(st_num2)}</td>
                                     <td width="70" align="center" style="padding: 0 5px;">{html.escape(dep_formatted)}</td>
                                 </tr>
                             """)
@@ -507,7 +516,7 @@ class TrainDetailPreviewDialog(QDialog):
                         station_rows_html.append(f"""
                             <tr style="{row_style}">
                                 <td width="30"></td>
-                                <td width="40" style="background-color: {seg1_color};" class="station_number_cell">{html.escape(st_num1)}</td>
+                                <td width="40" style="background-color: {seg1_color};{st_num_bold_style}" class="station_number_cell">{html.escape(st_num1)}</td>
                                 <td width="70" align="center">{html.escape(dep_display)}</td>
                                 <td width="330">{html.escape(st_name)}</td>
                             </tr>
@@ -518,7 +527,7 @@ class TrainDetailPreviewDialog(QDialog):
                             station_rows_html.append(f"""
                                 <tr style="{row_style}">
                                     <td width="30"></td>
-                                    <td width="40" style="background-color: {seg1_color};" class="station_number_cell">{html.escape(st_num1)}</td>
+                                    <td width="40" style="background-color: {seg1_color};{st_num_bold_style}" class="station_number_cell">{html.escape(st_num1)}</td>
                                     <td width="70" align="center">{html.escape(single_time)}</td>
                                     <td width="330">{html.escape(st_name)}</td>
                                 </tr>
@@ -527,7 +536,7 @@ class TrainDetailPreviewDialog(QDialog):
                             station_rows_html.append(f"""
                                 <tr style="{row_style}">
                                     <td width="30" rowspan="2"></td>
-                                    <td width="40" rowspan="2" style="background-color: {seg1_color};" class="station_number_cell">{html.escape(st_num1)}</td>
+                                    <td width="40" rowspan="2" style="background-color: {seg1_color};{st_num_bold_style}" class="station_number_cell">{html.escape(st_num1)}</td>
                                     <td width="70" align="center" style="padding: 0 5px;">{html.escape(arr_formatted)}</td>
                                     <td width="330" rowspan="2">{html.escape(st_name)}</td>
                                 </tr>

@@ -77,7 +77,7 @@ def get_train_destination_char(project: OptDiaProject, route_id: str, direction:
     m_train = route.get(train_key, {}).get(train_id, {})
 
     # 1. destination が存在するか
-    dest = d_train.get("destination")
+    dest = project.get_localized_text(d_train.get("destination"))
     if dest:
         return dest[0]
 
@@ -101,10 +101,10 @@ def get_train_destination_char(project: OptDiaProject, route_id: str, direction:
         seid = last_stop.get("station_entry_id")
         sid = project.station_entry_to_station_id.get(seid, last_stop.get("station_id"))
         st_data = project.stations.get(sid, {})
-        st_initial = st_data.get("station_initial")
+        st_initial = project.get_localized_text(st_data.get("station_short_name"))
         if st_initial:
             return str(st_initial)[0]
-        st_name = st_data.get("station_name", "")
+        st_name = project.get_localized_text(st_data.get("station_name"))
         if st_name:
             return st_name[0]
 
@@ -122,16 +122,17 @@ class StationTimetablePreviewDialog(QDialog):
         self.diagram_id = diagram_id or (self.project.diagrams_order[0] if self.project.diagrams_order else "")
 
         station_data = self.project.stations.get(station_id, {})
-        station_name = station_data.get("station_name", station_id)
-        station_name_kana = station_data.get("station_name_kana", "")
+        station_name = self.project.get_localized_text(station_data.get("station_name"), default=station_id)
+        station_name_kana = self.project.get_localized_text(station_data.get("station_name"), lang="ja-Hira", default="")
 
         # ウィンドウ設定
         self.setWindowTitle(f"{station_name}の時刻表")
         self.setFixedSize(720, 720)
+        self.setStyleSheet("QDialog { background-color: #f7f7f7; }")
 
         main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(10, 10, 10, 10)
-        main_layout.setSpacing(5)
+        main_layout.setContentsMargins(0, 10, 0, 0)
+        main_layout.setSpacing(0)
 
         # 1. 駅名のひらがな表記
         self.lbl_kana = QLabel(station_name_kana)
@@ -144,6 +145,11 @@ class StationTimetablePreviewDialog(QDialog):
         self.lbl_name.setAlignment(Qt.AlignCenter)
         self.lbl_name.setStyleSheet("font-size: 24px; font-weight: bold;")
         main_layout.addWidget(self.lbl_name)
+
+        # 3〜5をまとめる入れ子の垂直レイアウト (左右余白20px)
+        controls_layout = QVBoxLayout()
+        controls_layout.setContentsMargins(20, 20, 20, 0)
+        controls_layout.setSpacing(10)
 
         # 3. トグルボックス (選択肢は「運行系統」と「路線」)
         toggle_layout = QHBoxLayout()
@@ -158,19 +164,19 @@ class StationTimetablePreviewDialog(QDialog):
         toggle_layout.addSpacing(20)
         toggle_layout.addWidget(self.radio_line)
         toggle_layout.addStretch()
-        main_layout.addLayout(toggle_layout)
+        controls_layout.addLayout(toggle_layout)
 
         # 4. 運行系統または路線を選択するためのコンボボックス
         self.combo_target = QComboBox()
-        main_layout.addWidget(self.combo_target)
-        
-        main_layout.addSpacing(5)
+        controls_layout.addWidget(self.combo_target)
 
         # 5. 「営業列車以外も表示」というチェックボックス
         self.chk_non_in_service = QCheckBox("営業列車以外も表示")
         self.chk_non_in_service.setChecked(False)
-        main_layout.addWidget(self.chk_non_in_service)
-        
+        controls_layout.addWidget(self.chk_non_in_service)
+
+        main_layout.addLayout(controls_layout)
+
         main_layout.addStretch()
 
         # 6. 「下り」と「上り」というタブを持つタブバー
@@ -227,13 +233,13 @@ class StationTimetablePreviewDialog(QDialog):
             # 運行系統の候補を追加
             for rid in self.project.routes_order:
                 if is_station_in_route(self.project, rid, self.station_id):
-                    r_name = self.project.routes[rid].get("route_name", rid)
+                    r_name = self.project.get_localized_text(self.project.routes[rid].get("route_name"), default=rid)
                     self.combo_target.addItem(r_name, rid)
         else:
             # 路線の候補を追加
             for lid in self.project.lines_order:
                 if is_station_in_line(self.project, lid, self.station_id):
-                    l_name = self.project.lines[lid].get("line_name", lid)
+                    l_name = self.project.get_localized_text(self.project.lines[lid].get("line_name"), default=lid)
                     self.combo_target.addItem(l_name, lid)
 
         # 初期ターゲットがあれば選択を試みる
@@ -388,7 +394,8 @@ class StationTimetablePreviewDialog(QDialog):
             m_train = item["m_train"]
             ttid = m_train.get("train_type_id")
             tt = self.project.train_types.get(ttid) if ttid else None
-            main_color = tt.get("main_color", "#333333") if tt else "#333333"
+            primary_color = tt.get("primary_color", "#333333") if tt else "#333333"
+            secondary_color = tt.get("secondary_color") if tt else None
 
             dest_char = get_train_destination_char(
                 self.project, item["route_id"], item["direction"], item["train_id"], self.diagram_id
@@ -402,7 +409,8 @@ class StationTimetablePreviewDialog(QDialog):
                 "direction": item["direction"],
                 "train_id": item["train_id"],
                 "train_number": m_train.get("train_number", ""),
-                "main_color": main_color,
+                "primary_color": primary_color,
+                "secondary_color": secondary_color,
                 "dest_char": dest_char
             })
 
@@ -464,8 +472,12 @@ p { line-height: 250px; }
             for t in h_trains:
                 url = f"{t['route_id']}/{t['direction']}/{t['train_id']}"
                 dest_char_escaped = html.escape(t["dest_char"])
+                if t["secondary_color"] is not None:
+                    link_style = f"background-color: {t['primary_color']}; color: {t['secondary_color']};"
+                else:
+                    link_style = f"color: {t['primary_color']};"
                 link_html = (
-                    f'<a href="{url}" style="color: {t["main_color"]};">'
+                    f'<a href="{url}" style="{link_style}">'
                     f'{t["minute"]:02d}'
                     f'<span style="font-size: 12px;">{dest_char_escaped}</span>'
                     f'</a>'

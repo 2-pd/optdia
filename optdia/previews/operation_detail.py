@@ -91,7 +91,7 @@ class OperationDetailPreviewDialog(QDialog):
         container_layout.setSpacing(6)
 
         # 運用番号ラベル
-        main_color = self.operation.get("main_color", "#ffffff")
+        main_color = self.operation.get("background_color", "#ffffff")
         op_title_label = QLabel(f"{html.escape(str(op_num))} 運用")
         op_title_label.setAlignment(Qt.AlignCenter)
         op_title_label.setFixedHeight(40)
@@ -114,14 +114,15 @@ class OperationDetailPreviewDialog(QDialog):
 
         # 運用編集ボタン
         edit_button = QPushButton("この運用を編集")
-        edit_button.setFixedHeight(30)
+        edit_button.setFixedHeight(40)
+        edit_button.setProperty("class", "text_button")
         edit_button.setCursor(Qt.PointingHandCursor)
         edit_button.clicked.connect(self._open_editor)
-        container_layout.addWidget(edit_button)
+        container_layout.addWidget(edit_button, alignment=Qt.AlignmentFlag.AlignCenter)
 
         # 出庫場所ラベル
-        start_loc = self.operation.get("start_location", "") or ""
-        start_track = self.operation.get("start_track")
+        start_loc = self.project.get_localized_text(self.operation.get("start_location"))
+        start_track = self.project.get_localized_text(self.operation.get("start_track"))
         start_track_str = f"({start_track})" if start_track else ""
         start_time_str = _format_time_hhmm(self.operation.get("start_time"))
         start_label_text = f"○ <b>{start_loc}{start_track_str}出庫</b> {start_time_str}"
@@ -165,8 +166,8 @@ class OperationDetailPreviewDialog(QDialog):
             container_layout.addWidget(train_down_arrow_label)
 
         # 入庫場所ラベル
-        end_loc = self.operation.get("end_location", "") or ""
-        end_track = self.operation.get("end_track")
+        end_loc = self.project.get_localized_text(self.operation.get("end_location"))
+        end_track = self.project.get_localized_text(self.operation.get("end_track"))
         end_track_str = f"({end_track})" if end_track else ""
         end_time_str = _format_time_hhmm(self.operation.get("end_time"))
         end_label_text = f"△ <b>{end_loc}{end_track_str}入庫</b> {end_time_str}"
@@ -200,10 +201,10 @@ class OperationDetailPreviewDialog(QDialog):
         if not station_id:
             return "？"
         station = self.project.stations.get(station_id, {})
-        initial = station.get("station_initial")
+        initial = self.project.get_localized_text(station.get("station_short_name"))
         if initial:
             return str(initial)[0]
-        station_name = station.get("station_name", "")
+        station_name = self.project.get_localized_text(station.get("station_name"))
         if station_name:
             return station_name[0]
         return "？"
@@ -282,8 +283,8 @@ class OperationDetailPreviewDialog(QDialog):
             # 列車種別情報
             train_type_id = m_train.get("train_type_id")
             train_type = self.project.train_types.get(train_type_id, {}) if train_type_id else {}
-            train_type_short_name = train_type.get("train_type_short_name", "")
-            train_type_color = train_type.get("main_color", "#333333")
+            train_type_short_name = self.project.get_localized_text(train_type.get("train_type_short_name"))
+            train_type_color = train_type.get("primary_color", "#333333")
 
             # 列車番号
             train_number = m_train.get("train_number", "")
@@ -355,14 +356,14 @@ class OperationDetailPreviewDialog(QDialog):
         # 一時入庫イベントを追加
         temporary_stabling_events = self.operation.get("temporary_stabling_events", []) or []
         for event in temporary_stabling_events:
-            stabled_location = event.get("stabled_location", "")
+            stabled_location = self.project.get_localized_text(event.get("stabled_location"))
             start_time_str = event.get("start_time", "")
             end_time_str = event.get("end_time", "")
             start_sec = _time_to_seconds(start_time_str)
             sort_key_time = start_sec if start_sec is not None else 24 * 3600 + 1
             start_hhmm = _format_time_hhmm(start_time_str)
             end_hhmm = _format_time_hhmm(end_time_str)
-            location_color = "#cc3333" if event.get("formations_can_changed") else "#666666"
+            location_color = "#cc3333" if event.get("formations_can_be_changed") else "#666666"
             escaped_location = html.escape(str(stabled_location))
             train_html = f'<b>{escaped_location}</b><span style="color: {location_color};">待機</span>&nbsp;&nbsp;{start_hhmm} 〜 {end_hhmm}'
             train_entries.append({
