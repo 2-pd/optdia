@@ -27,11 +27,12 @@ class RolloverMinuteSpinBox(QSpinBox):
 class TemporaryStablingDialog(QDialog):
     """一時入庫の設定ダイアログ"""
 
-    def __init__(self, parent=None, event_data: dict = None, default_start_time: str = None, default_end_time: str = None):
+    def __init__(self, parent=None, project: OptDiaProject = None, event_data: dict = None, default_start_time: str = None, default_end_time: str = None):
         super().__init__(parent)
         self.setWindowTitle("一時入庫の設定")
         self.resize(400, 400)
 
+        self.project = project
         self.event_data = event_data
 
         layout = QVBoxLayout(self)
@@ -148,11 +149,11 @@ class TemporaryStablingDialog(QDialog):
 
     def _init_values(self, event_data: dict, default_start_time: str, default_end_time: str):
         if event_data:
-            self.txt_location.setText(event_data.get("stabled_location", ""))
+            self.txt_location.setText(self.project.get_localized_text(event_data.get("stabled_location")))
             sh, sm = self._parse_time(event_data.get("start_time"))
             eh, em = self._parse_time(event_data.get("end_time"))
             self.chk_formations.setChecked(event_data.get("formations_can_changed", False))
-            self.txt_note.setPlainText(event_data.get("note", ""))
+            self.txt_note.setPlainText(self.project.get_localized_text(event_data.get("note")))
         else:
             self.txt_location.setText("")
             sh, sm = self._parse_time(default_start_time)
@@ -182,11 +183,11 @@ class TemporaryStablingDialog(QDialog):
         elif em > 59: em = 0
 
         return {
-            "stabled_location": self.txt_location.text(),
+            "stabled_location": {"ja": self.txt_location.text()},
             "start_time": f"{sh:02d}:{sm:02d}:00",
             "end_time": f"{eh:02d}:{em:02d}:00",
             "formations_can_changed": self.chk_formations.isChecked(),
-            "note": self.txt_note.toPlainText()
+            "note": {"ja": self.txt_note.toPlainText()}
         }
 
 
@@ -352,7 +353,7 @@ class AddDeadheadDialog(QDialog):
         deadhead_idx = -1
         for i, ttid in enumerate(self.project.train_types_order):
             tt = self.project.train_types.get(ttid, {})
-            name = tt.get("train_type_name", ttid)
+            name = self.project.get_localized_text(tt.get("train_type_name"), default=ttid)
             self.combo_train_type.addItem(name, ttid)
             if name == "回送":
                 deadhead_idx = i
@@ -367,7 +368,7 @@ class AddDeadheadDialog(QDialog):
         self.combo_route.clear()
         for rid in self.project.routes_order:
             r = self.project.routes.get(rid, {})
-            name = r.get("route_name", rid)
+            name = self.project.get_localized_text(r.get("route_name"), default=rid)
             self.combo_route.addItem(name, rid)
         if self.combo_route.count() > 0:
             self.combo_route.setCurrentIndex(0)
@@ -441,7 +442,7 @@ class AddDeadheadDialog(QDialog):
             segment_id = seg["segment_id"]
             line_id = seg["line_id"]
             line_data = self.project.lines.get(line_id, {})
-            line_name = line_data.get("line_name", line_id)
+            line_name = self.project.get_localized_text(line_data.get("line_name"), default=line_id)
             station_entries = line_data.get("station_entries", [])
             line_entry_ids = [s.get("station_entry_id") for s in station_entries]
             start_entry = seg.get("start_station_entry")
@@ -468,7 +469,7 @@ class AddDeadheadDialog(QDialog):
                 sid = ls_item.get("station_id")
                 eid = ls_item.get("station_entry_id")
                 s_data = self.project.stations.get(sid, {})
-                st_name = s_data.get("station_name", sid)
+                st_name = self.project.get_localized_text(s_data.get("station_name"), default=sid)
                 track_id = ls_item.get("inbound_main_track" if seg_line_direction == "inbound" else "outbound_main_track")
                 display_name = f"{st_name}({line_name})"
                 stations_seq.append({
@@ -561,7 +562,7 @@ class AddDeadheadDialog(QDialog):
             "train_number": train_number,
             "train_type_id": train_type_id,
             "named_train_number": None,
-            "note": "",
+            "note": {},
             "stops": [start_stop, end_stop],
             "_diagram_ids": [self.diagram_id]
         }
@@ -783,7 +784,7 @@ class AddTrainToOperationDialog(QDialog):
         st_initial = st.get("station_initial")
         if st_initial:
             return str(st_initial)
-        st_name = st.get("station_name", "")
+        st_name = self.project.get_localized_text(st.get("station_name"))
         return st_name[0] if st_name else ""
 
     def _collect_candidate_trains(self) -> list:
@@ -1212,7 +1213,7 @@ class ExportTimelinePdfDialog(QDialog):
         if project is not None:
             diagrams = getattr(project, "diagrams", {})
             diag = diagrams.get(diagram_id, {}) if isinstance(diagrams, dict) else {}
-            diagram_name = diag.get("diagram_name", "")
+            diagram_name = self.project.get_localized_text(diag.get("diagram_name"))
             og_dict = diag.get("operation_groups", {})
             og_order = diag.get("operation_groups_order", [])
             if not og_order and isinstance(og_dict, dict):
@@ -1276,7 +1277,7 @@ class ExportTimelinePdfDialog(QDialog):
 
                     group_name = ""
                     if isinstance(og_dict, dict):
-                        group_name = og_dict.get(og_id, {}).get("operation_group_name", "")
+                        group_name = self.project.get_localized_text(og_dict.get(og_id, {}).get("operation_group_name"))
 
                     total_rows = self.op_list_widget.count() if self.op_list_widget is not None else 0
                     total_pages = max(1, (total_rows + rows_per_page - 1) // rows_per_page)

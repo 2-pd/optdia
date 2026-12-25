@@ -59,7 +59,7 @@ class TimelineRectItem(QGraphicsRectItem):
 
 # 列車を表す矩形アイテム
 class TrainTimelineItem(TimelineRectItem):
-    def __init__(self, x: float, y: float, w: float, h: float, bg_color: QColor, train_number: str,
+    def __init__(self, x: float, y: float, w: float, h: float, train_number: str,
                  route_id: str, direction_key: str, train_id: str, operation_id: str, scene: "TimelineScene",
                  train_type: str = "", first_station_initial: str = "", last_station_initial: str = "",
                  first_dep_str: str = "", last_arr_str: str = "", all_op_ids: list = None,
@@ -69,21 +69,36 @@ class TrainTimelineItem(TimelineRectItem):
         self.direction_key = direction_key
         self.train_id = train_id
         self.train_number = train_number
-        self.bg_color = bg_color
         self.first_dep_m = first_dep_m
         self.last_arr_m = last_arr_m
         self.station_text_item = None
 
-        self.setBrush(QBrush(bg_color))
+        # 列車種別から背景色(primary_color)と文字色(secondary_color)を取得
+        bg_color_str = "#333333"
+        text_color_str = "#ffffff"
+        if scene and scene.project:
+            route = scene.project.routes.get(route_id, {})
+            m_train = route.get(direction_key, {}).get(train_id, {})
+            train_type_id = m_train.get("train_type_id")
+            if train_type_id:
+                tt = scene.project.train_types.get(train_type_id)
+                if tt:
+                    bg_color_str = tt.get("primary_color") or "#333333"
+                    text_color_str = tt.get("secondary_color") or "#ffffff"
+
+        self.bg_color = QColor(bg_color_str)
+        self.text_color = QColor(text_color_str)
+
+        self.setBrush(QBrush(self.bg_color))
         self.setPen(QPen(Qt.NoPen))
         self.setZValue(1)
 
-        # 列車番号 (白文字・左寄せ)
+        # 列車番号 (左寄せ)
         font_tn = QFont()
         font_tn.setPixelSize(12)
         self.tn_text = QGraphicsTextItem(train_number, self)
         self.tn_text.setFont(font_tn)
-        self.tn_text.setDefaultTextColor(QColor("#ffffff"))
+        self.tn_text.setDefaultTextColor(self.text_color)
         self.tn_text.document().setDocumentMargin(0)
         tn_rect = self.tn_text.boundingRect()
         tn_y = y + (h - tn_rect.height()) / 2.0
@@ -119,7 +134,14 @@ class TrainTimelineItem(TimelineRectItem):
         train_line = f"{train_type} {train_number}"
         op_line = "+".join(op_parts) if op_parts else ""
         route_line = f"{first_station_initial} {first_dep_str} → {last_arr_str} {last_station_initial}"
-        return f"{train_line}<br>{op_line}<br>{route_line}"
+        tooltip = f"{train_line}<br>{op_line}<br>{route_line}"
+        if scene and scene.project:
+            m_train = scene.project.routes.get(self.route_id, {}).get(self.direction_key, {}).get(self.train_id, {})
+            note = scene.project.get_localized_text(m_train.get("note"))
+            if note:
+                note_html = html.escape(note).replace("\n", "<br>")
+                tooltip += f"<br>{note_html}"
+        return tooltip
 
     def mouseDoubleClickEvent(self, event):
         super().mouseDoubleClickEvent(event)
@@ -224,14 +246,14 @@ class TemporaryStablingItem(TimelineRectItem):
         self.setZValue(1)
 
         # テキスト項目を配置
-        stabled_location = event_data.get("stabled_location", "")
+        stabled_location = self.timeline_scene.project.get_localized_text(event_data.get("stabled_location"))
         self.text_item = QGraphicsSimpleTextItem(stabled_location, self)
         font = QFont()
         font.setPixelSize(12)
         self.text_item.setFont(font)
 
         # formations_can_changed が True の場合は赤文字、それ以外は黒文字
-        if event_data.get("formations_can_changed", False):
+        if event_data.get("formations_can_be_changed", False):
             self.text_item.setBrush(QBrush(QColor("#ff0000")))
         else:
             self.text_item.setBrush(QBrush(QColor("#000000")))
@@ -249,10 +271,10 @@ class TemporaryStablingItem(TimelineRectItem):
         self.paint_selection_pattern(painter, option, widget)
 
     def _build_tooltip(self, event_data: dict) -> str:
-        stabled_location = event_data.get("stabled_location", "")
+        stabled_location = self.timeline_scene.project.get_localized_text(event_data.get("stabled_location"))
         start_time = event_data.get("start_time", "")
         end_time = event_data.get("end_time", "")
-        note = event_data.get("note", "")
+        note = self.timeline_scene.project.get_localized_text(event_data.get("note"))
 
         def fmt_time(t: str) -> str:
             if not t:
@@ -280,7 +302,7 @@ class TemporaryStablingItem(TimelineRectItem):
 
     def open_stabling_dialog(self):
         parent_widget = self.timeline_scene.views()[0].window() if self.timeline_scene and self.timeline_scene.views() else None
-        dialog = TemporaryStablingDialog(parent_widget, event_data=self.event_data)
+        dialog = TemporaryStablingDialog(parent_widget, self.timeline_scene.project, event_data=self.event_data)
         if dialog.exec() == QDialog.Accepted:
             old_event_data = copy.deepcopy(self.event_data)
             new_data = dialog.get_data()
@@ -316,7 +338,7 @@ class TemporaryStablingItem(TimelineRectItem):
         if selected_act == act_edit:
             self.open_stabling_dialog()
         elif selected_act == act_delete:
-            stabled_location = self.event_data.get("stabled_location", "")
+            stabled_location = self.timeline_scene.project.get_localized_text(self.event_data.get("stabled_location"))
             parent_widget = self.timeline_scene.views()[0].window() if self.timeline_scene and self.timeline_scene.views() else None
             reply = QMessageBox.question(
                 parent_widget,
@@ -446,6 +468,7 @@ class BlankSpaceItem(QGraphicsRectItem):
             parent_widget = self.timeline_scene.views()[0].window() if self.timeline_scene and self.timeline_scene.views() else None
             dialog = TemporaryStablingDialog(
                 parent_widget,
+                self.timeline_scene.project,
                 default_start_time=default_start_time,
                 default_end_time=default_end_time
             )
@@ -694,7 +717,10 @@ class TimelineScene(QGraphicsScene):
 
     def clear_timeline_selection(self):
         for it in self.selected_items:
-            it.set_timeline_selected(False)
+            try:
+                it.set_timeline_selected(False)
+            except RuntimeError:
+                pass
         self.selected_items.clear()
 
     def get_row_rect_items(self, op_id: str):
@@ -1091,6 +1117,7 @@ class TimelineScene(QGraphicsScene):
         self.operation_group_id = operation_group_id
         self.clear()
         self.row_items.clear()
+        self.selected_items.clear()
         self.current_highlight_item = None
 
         if not self.project or not self.diagram_id or not self.operation_group_id:
@@ -1189,6 +1216,8 @@ class TimelineScene(QGraphicsScene):
         # 既存アイテムの削除
         if op_id in self.row_items:
             for item in self.row_items[op_id]:
+                if item in self.selected_items:
+                    self.selected_items.remove(item)
                 self.removeItem(item)
             del self.row_items[op_id]
 
@@ -1210,10 +1239,10 @@ class TimelineScene(QGraphicsScene):
         if not station_id or not self.project:
             return ""
         st = self.project.stations.get(station_id, {})
-        st_initial = st.get("station_initial")
+        st_initial = self.project.get_localized_text(st.get("station_short_name"))
         if st_initial:
             return str(st_initial)
-        st_name = st.get("station_name", "")
+        st_name = self.project.get_localized_text(st.get("station_name"))
         return st_name[0] if st_name else ""
 
     def _draw_operation_start_end(self, op: dict, y_base: float, total_distance: float = None) -> list:
@@ -1426,11 +1455,9 @@ class TimelineScene(QGraphicsScene):
 
             elements.append((first_dep, last_arr))
 
-            # 列車種別の短縮名と基本色を取得
+            # 列車種別の短縮名を取得
             tt = self.project.train_types.get(train["train_type_id"]) if train["train_type_id"] else None
-            train_type_short_name = tt.get("train_type_short_name", "") if tt else ""
-            main_color_str = tt.get("main_color", "#333333") if tt else "#333333"
-            bg_color = QColor(main_color_str)
+            train_type_short_name = self.project.get_localized_text(tt.get("train_type_short_name")) if tt else ""
 
             # 始発・終着駅の1文字表記
             first_station_initial = self._get_station_initial(train["first_station_id"])
@@ -1439,7 +1466,6 @@ class TimelineScene(QGraphicsScene):
             # 列車矩形描画 (コンテクストメニュー・テキストトリミング付き)
             rect_item = TrainTimelineItem(
                 rect_x, rect_y, rect_w, rect_h,
-                bg_color,
                 train["train_number"],
                 train["route_id"],
                 train["direction_key"],
@@ -1491,7 +1517,7 @@ class TimelineScene(QGraphicsScene):
                 item.setZValue(1)
                 if hasattr(item, "tn_text") and item.tn_text:
                     item.tn_text.setPlainText(item.train_number)
-                    item.tn_text.setDefaultTextColor(QColor("#ffffff"))
+                    item.tn_text.setDefaultTextColor(item.text_color)
             except RuntimeError:
                 pass
             self.current_highlight_item = None
@@ -1531,11 +1557,11 @@ class TimelineScene(QGraphicsScene):
                 f"<span style='background-color: #ffee00; color: #000000;'>{escaped_query}</span>"
             )
             target_item.tn_text.setHtml(
-                f"<span style='color: #ffffff; font-size: 12px;'>{highlighted_html}</span>"
+                f"<span style='color: {target_item.text_color.name()}; font-size: 12px;'>{highlighted_html}</span>"
             )
         else:
             target_item.tn_text.setPlainText(num)
-            target_item.tn_text.setDefaultTextColor(QColor("#ffffff"))
+            target_item.tn_text.setDefaultTextColor(target_item.text_color)
 
         return target_item
 
