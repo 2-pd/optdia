@@ -4,7 +4,7 @@ from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QMessageBox, QLabel,
     QLineEdit, QListWidget, QListWidgetItem,
     QCheckBox, QColorDialog, QStackedWidget, QComboBox, QFormLayout,
-    QWidget, QPushButton, QMenu
+    QWidget, QPushButton, QMenu, QGroupBox
 )
 from core.project import OptDiaProject, generate_random_id
 from common.gui_utils import HtmlDelegate, create_color_square_pixmap
@@ -66,7 +66,7 @@ class TrainTypeEditorDialog(QDialog):
         super().__init__(parent)
         self.project = project
         self.setWindowTitle("種別情報")
-        self.setFixedSize(720, 640)
+        self.setFixedSize(960, 640)
 
         main_layout = QHBoxLayout(self)
         main_layout.setContentsMargins(0, 0, 0, 0)
@@ -137,15 +137,70 @@ class TrainTypeEditorDialog(QDialog):
         spacer_tt_2.setFixedHeight(5)
         self.tt_form_layout.addRow(spacer_tt_2)
 
-        # 種別の基本色
-        self.tt_main_color_picker = ColorPickerWidget("#333333")
-        self.tt_main_color_picker.colorChanged.connect(self._on_tt_main_color_changed)
-        self.tt_form_layout.addRow("種別の基本色:", self.tt_main_color_picker)
+        # 種別の色
+        tt_color_group = QGroupBox("種別の色")
+        tt_color_group_layout = QHBoxLayout(tt_color_group)
 
-        # 時刻表背景色
+        # 主色
+        primary_color_widget = QWidget()
+        primary_color_layout = QVBoxLayout(primary_color_widget)
+        primary_color_layout.setContentsMargins(0, 0, 0, 0)
+        primary_color_layout.addWidget(QLabel("主色:"))
+        self.tt_main_color_picker = ColorPickerWidget("#333333", True)
+        self.tt_main_color_picker.colorChanged.connect(self._on_tt_main_color_changed)
+        primary_color_layout.addWidget(self.tt_main_color_picker)
+        primary_color_layout.addStretch()
+
+        # 副色
+        secondary_color_widget = QWidget()
+        secondary_color_layout = QVBoxLayout(secondary_color_widget)
+        secondary_color_layout.setContentsMargins(0, 0, 0, 0)
+
+        secondary_header_layout = QHBoxLayout()
+        secondary_header_layout.setContentsMargins(0, 0, 0, 0)
+        secondary_header_layout.addWidget(QLabel("副色:"))
+        secondary_header_layout.addSpacing(20)
+        self.tt_secondary_color_check = QCheckBox("副色を設定する")
+        self.tt_secondary_color_check.toggled.connect(self._on_tt_secondary_color_check_changed)
+        secondary_header_layout.addWidget(self.tt_secondary_color_check)
+        secondary_header_layout.addStretch()
+        secondary_color_layout.addLayout(secondary_header_layout)
+        self.tt_secondary_color_picker = ColorPickerWidget("#ffffff", False)
+        self.tt_secondary_color_picker.colorChanged.connect(self._on_tt_secondary_color_changed)
+        secondary_sp = self.tt_secondary_color_picker.sizePolicy()
+        secondary_sp.setRetainSizeWhenHidden(True)
+        self.tt_secondary_color_picker.setSizePolicy(secondary_sp)
+        self.tt_secondary_color_picker.setVisible(False)
+        secondary_color_layout.addWidget(self.tt_secondary_color_picker)
+        secondary_color_layout.addStretch()
+
+        tt_color_group_layout.addWidget(primary_color_widget, 1)
+        tt_color_group_layout.addWidget(secondary_color_widget, 1)
+        self.tt_form_layout.addRow(tt_color_group)
+
+        # 時刻表での表示色
+        tt_timetable_color_group = QGroupBox("時刻表での表示色")
+        tt_timetable_color_layout = QHBoxLayout(tt_timetable_color_group)
+
+        # 時刻の文字色
+        timetable_text_color_layout = QVBoxLayout()
+        timetable_text_color_layout.addWidget(QLabel("時刻の文字色:"))
+        self.tt_timetable_text_color_picker = ColorPickerWidget("#333333", True)
+        self.tt_timetable_text_color_picker.colorChanged.connect(self._on_tt_timetable_text_color_changed)
+        timetable_text_color_layout.addWidget(self.tt_timetable_text_color_picker)
+        timetable_text_color_layout.addStretch()
+
+        # セルの背景色
+        timetable_bg_color_layout = QVBoxLayout()
+        timetable_bg_color_layout.addWidget(QLabel("セルの背景色:"))
         self.tt_bg_color_picker = ColorPickerWidget("#ffffff", False)
         self.tt_bg_color_picker.colorChanged.connect(self._on_tt_bg_color_changed)
-        self.tt_form_layout.addRow("時刻表での背景色:", self.tt_bg_color_picker)
+        timetable_bg_color_layout.addWidget(self.tt_bg_color_picker)
+        timetable_bg_color_layout.addStretch()
+
+        tt_timetable_color_layout.addLayout(timetable_text_color_layout)
+        tt_timetable_color_layout.addLayout(timetable_bg_color_layout)
+        self.tt_form_layout.addRow(tt_timetable_color_group)
 
         spacer_tt_3 = QWidget()
         spacer_tt_3.setFixedHeight(10)
@@ -158,7 +213,7 @@ class TrainTypeEditorDialog(QDialog):
         self.tt_form_layout.addRow(HelpLabel("列車種別コード:", "列車種別コードは列車番号の自動生成のみに使用されます"), self.tt_type_code_edit)
 
         spacer_tt_4 = QWidget()
-        spacer_tt_4.setFixedHeight(20)
+        spacer_tt_4.setFixedHeight(10)
         self.tt_form_layout.addRow(spacer_tt_4)
 
         # 運行ダイヤグラムでの表示の設定
@@ -166,7 +221,17 @@ class TrainTypeEditorDialog(QDialog):
         tt_diagram_label.setStyleSheet("font-size: 14px;")
         self.tt_form_layout.addRow(tt_diagram_label)
 
-        self.tt_line_style_layout = QHBoxLayout()
+        tt_diagram_layout = QHBoxLayout()
+        self.line_sample_widget = LineSampleWidget()
+        tt_diagram_layout.addWidget(self.line_sample_widget)
+        tt_diagram_layout.addSpacing(10)
+
+        tt_line_style_container = QHBoxLayout()
+        line_style_label = QLabel("線のスタイル:")
+        line_style_label.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        tt_line_style_container.addWidget(line_style_label)
+
+        self.tt_line_style_layout = QVBoxLayout()
         self.tt_weight_combo = QComboBox()
         self.tt_weight_combo.addItem("標準", "normal")
         self.tt_weight_combo.addItem("太", "bold")
@@ -181,10 +246,11 @@ class TrainTypeEditorDialog(QDialog):
 
         self.tt_line_style_layout.addWidget(self.tt_weight_combo)
         self.tt_line_style_layout.addWidget(self.tt_style_combo)
-        self.tt_form_layout.addRow("線のスタイル:", self.tt_line_style_layout)
+        self.tt_line_style_layout.addStretch()
+        tt_line_style_container.addLayout(self.tt_line_style_layout, 1)
 
-        self.line_sample_widget = LineSampleWidget()
-        self.tt_form_layout.addRow("プレビュー:", self.line_sample_widget)
+        tt_diagram_layout.addLayout(tt_line_style_container, 1)
+        self.tt_form_layout.addRow(tt_diagram_layout)
 
         self.tt_editor_layout.addWidget(self.tt_form_container)
         self.tt_editor_layout.addStretch()
@@ -262,6 +328,7 @@ class TrainTypeEditorDialog(QDialog):
         self.tt_nickname_edit.blockSignals(True)
         self.tt_short_name_edit.blockSignals(True)
         self.tt_in_service_check.blockSignals(True)
+        self.tt_secondary_color_check.blockSignals(True)
         self.tt_weight_combo.blockSignals(True)
         self.tt_style_combo.blockSignals(True)
         self.tt_type_code_edit.blockSignals(True)
@@ -276,6 +343,15 @@ class TrainTypeEditorDialog(QDialog):
 
         main_color = tt_data.get("primary_color", "#333333")
         self.tt_main_color_picker.set_color(main_color)
+
+        secondary_color = tt_data.get("secondary_color")
+        has_secondary = bool(secondary_color)
+        self.tt_secondary_color_check.setChecked(has_secondary)
+        self.tt_secondary_color_picker.setVisible(has_secondary)
+        self.tt_secondary_color_picker.set_color(secondary_color if has_secondary else "#ffffff")
+
+        timetable_text_color = tt_data.get("timetable_text_color", "#333333")
+        self.tt_timetable_text_color_picker.set_color(timetable_text_color)
 
         bg_color = tt_data.get("timetable_background_color", "#ffffff")
         self.tt_bg_color_picker.set_color(bg_color)
@@ -294,6 +370,7 @@ class TrainTypeEditorDialog(QDialog):
         self.tt_nickname_edit.blockSignals(False)
         self.tt_short_name_edit.blockSignals(False)
         self.tt_in_service_check.blockSignals(False)
+        self.tt_secondary_color_check.blockSignals(False)
         self.tt_weight_combo.blockSignals(False)
         self.tt_style_combo.blockSignals(False)
         self.tt_type_code_edit.blockSignals(False)
@@ -338,7 +415,7 @@ class TrainTypeEditorDialog(QDialog):
             self.parent().set_modified(True)
 
     def _on_tt_main_color_changed(self, new_hex: str):
-        """基本色が変更されたときの処理"""
+        """主色が変更されたときの処理"""
         selected_items = self.train_type_list_widget.selectedItems()
         if not selected_items: return
         tt_id = selected_items[0].data(Qt.UserRole)
@@ -346,6 +423,41 @@ class TrainTypeEditorDialog(QDialog):
         if not tt_data: return
 
         tt_data["primary_color"] = new_hex
+        self._on_train_type_form_changed()
+
+    def _on_tt_secondary_color_check_changed(self, checked: bool):
+        """副色設定チェックボックスが変更されたときの処理"""
+        self.tt_secondary_color_picker.setVisible(checked)
+        selected_items = self.train_type_list_widget.selectedItems()
+        if not selected_items: return
+        tt_id = selected_items[0].data(Qt.UserRole)
+        tt_data = self.project.train_types.get(tt_id)
+        if not tt_data: return
+
+        tt_data["secondary_color"] = self.tt_secondary_color_picker.get_color() if checked else None
+        self._on_train_type_form_changed()
+
+    def _on_tt_secondary_color_changed(self, new_hex: str):
+        """副色が変更されたときの処理"""
+        selected_items = self.train_type_list_widget.selectedItems()
+        if not selected_items: return
+        tt_id = selected_items[0].data(Qt.UserRole)
+        tt_data = self.project.train_types.get(tt_id)
+        if not tt_data: return
+
+        if self.tt_secondary_color_check.isChecked():
+            tt_data["secondary_color"] = new_hex
+            self._on_train_type_form_changed()
+
+    def _on_tt_timetable_text_color_changed(self, new_hex: str):
+        """時刻の文字色が変更されたときの処理"""
+        selected_items = self.train_type_list_widget.selectedItems()
+        if not selected_items: return
+        tt_id = selected_items[0].data(Qt.UserRole)
+        tt_data = self.project.train_types.get(tt_id)
+        if not tt_data: return
+
+        tt_data["timetable_text_color"] = new_hex
         self._on_train_type_form_changed()
 
     def _on_tt_bg_color_changed(self, new_hex: str):

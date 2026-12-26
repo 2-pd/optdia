@@ -222,8 +222,9 @@ class VehicleOperationEditorDialog(QDialog):
         # 左側の領域(幅160px)
         left_op_panel = QWidget()
         left_op_panel.setFixedWidth(160)
+        left_op_panel.setProperty("class", "dialog_sidebar")
         left_op_layout = QVBoxLayout(left_op_panel)
-        left_op_layout.setContentsMargins(0, 0, 0, 0)
+        left_op_layout.setContentsMargins(0, 0, 10, 0)
         left_op_layout.setSpacing(5)
 
         op_header_label = QLabel("<b>運用</b>")
@@ -297,9 +298,9 @@ class VehicleOperationEditorDialog(QDialog):
         allow_car_layout.addStretch()
         right_op_layout.addLayout(allow_car_layout)
 
-        # 表示色の選択ボタン
+        # 背景色の選択ボタン
         color_layout = QHBoxLayout()
-        color_layout.addWidget(QLabel("表示色:"))
+        color_layout.addWidget(QLabel("背景色:"))
         self.op_color_picker = ColorPickerWidget("#ffffff", False)
         self.op_color_picker.colorChanged.connect(self._on_op_color_changed)
         color_layout.addWidget(self.op_color_picker)
@@ -332,7 +333,7 @@ class VehicleOperationEditorDialog(QDialog):
 
         self.btn_use_first_train = QPushButton("初列車の情報を使用")
         self.btn_use_first_train.setCursor(Qt.PointingHandCursor)
-        self.btn_use_first_train.setProperty("class", "borderless_button")
+        self.btn_use_first_train.setProperty("class", "text_button")
         self.btn_use_first_train.setStyleSheet("font-size: 12px;")
         self.btn_use_first_train.clicked.connect(self._on_use_first_train_info)
         start_time_layout.addWidget(self.btn_use_first_train)
@@ -366,7 +367,7 @@ class VehicleOperationEditorDialog(QDialog):
 
         self.btn_use_last_train = QPushButton("終列車の情報を使用")
         self.btn_use_last_train.setCursor(Qt.PointingHandCursor)
-        self.btn_use_last_train.setProperty("class", "borderless_button")
+        self.btn_use_last_train.setProperty("class", "text_button")
         self.btn_use_last_train.setStyleSheet("font-size: 12px;")
         self.btn_use_last_train.clicked.connect(self._on_use_last_train_info)
         end_time_layout.addWidget(self.btn_use_last_train)
@@ -407,16 +408,22 @@ class VehicleOperationEditorDialog(QDialog):
         self.group_name_edit = QLineEdit()
         self.group_name_edit.textChanged.connect(self._on_group_name_changed)
         tab_group_layout.addWidget(self.group_name_edit)
-
-        # 運用グループの表示色
         tab_group_layout.addSpacing(10)
-        tab_group_layout.addWidget(QLabel("運用グループの表示色:"))
+
+        # 運用グループの背景色
+        tab_group_layout.addWidget(QLabel("運用グループの背景色:"))
         self.group_color_picker = ColorPickerWidget("#ffffff", False)
         self.group_color_picker.colorChanged.connect(self._on_group_color_changed)
         tab_group_layout.addWidget(self.group_color_picker)
+        tab_group_layout.addSpacing(5)
+
+        self.apply_group_color_button = QPushButton("このグループに属する運用の背景色をこの色に揃える")
+        self.apply_group_color_button.setProperty("class", "text_button")
+        self.apply_group_color_button.clicked.connect(self._on_apply_group_color_to_operations)
+        tab_group_layout.addWidget(self.apply_group_color_button, alignment=Qt.AlignmentFlag.AlignLeft)
+        tab_group_layout.addSpacing(10)
 
         # 運用グループコード
-        tab_group_layout.addSpacing(10)
         tab_group_layout.addWidget(QLabel("運用グループコード:"))
         self.group_code_edit = QLineEdit()
         self.group_code_edit.setFixedWidth(80)
@@ -1055,6 +1062,45 @@ class VehicleOperationEditorDialog(QDialog):
 
         if hasattr(self.parent(), "set_modified"):
             self.parent().set_modified(True)
+
+    def _on_apply_group_color_to_operations(self):
+        selected_items = self.group_list.selectedItems()
+        if not selected_items:
+            return
+        og_id = selected_items[0].data(Qt.UserRole)
+        diagram = self.project.diagrams.get(self.diagram_id, {})
+        operation_groups = diagram.get("operation_groups", {})
+        og = operation_groups.get(og_id)
+        if not og:
+            return
+
+        reply = QMessageBox.question(
+            self,
+            "背景色の一括変更",
+            "この運用グループに属する全ての運用の背景色を、この運用グループの背景色で上書きしますか？",
+            QMessageBox.Ok | QMessageBox.Cancel,
+            QMessageBox.Cancel
+        )
+        if reply != QMessageBox.Ok:
+            return
+
+        group_color = og.get("background_color", "#ffffff")
+        operations = diagram.get("operations", {})
+        updated = False
+        for op_id in og.get("operations", []):
+            op = operations.get(op_id)
+            if op is not None:
+                op["background_color"] = group_color
+                updated = True
+
+        _, current_op = self._get_current_op()
+        if current_op is not None:
+            self.op_color_picker.blockSignals(True)
+            self.op_color_picker.set_color(group_color)
+            self.op_color_picker.blockSignals(False)
+
+        if updated:
+            self._set_modified()
 
     def _on_group_code_changed(self, text: str):
         selected_items = self.group_list.selectedItems()

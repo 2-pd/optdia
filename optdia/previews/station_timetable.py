@@ -127,11 +127,11 @@ class StationTimetablePreviewDialog(QDialog):
 
         # ウィンドウ設定
         self.setWindowTitle(f"{station_name}の時刻表")
-        self.setFixedSize(720, 720)
+        self.setFixedSize(720, 640)
         self.setStyleSheet("QDialog { background-color: #f7f7f7; }")
 
         main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(0, 10, 0, 0)
+        main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setSpacing(0)
 
         # 1. 駅名のひらがな表記
@@ -148,8 +148,8 @@ class StationTimetablePreviewDialog(QDialog):
 
         # 3〜5をまとめる入れ子の垂直レイアウト (左右余白20px)
         controls_layout = QVBoxLayout()
-        controls_layout.setContentsMargins(20, 20, 20, 0)
-        controls_layout.setSpacing(10)
+        controls_layout.setContentsMargins(20, 10, 20, 0)
+        controls_layout.setSpacing(5)
 
         # 3. トグルボックス (選択肢は「運行系統」と「路線」)
         toggle_layout = QHBoxLayout()
@@ -191,7 +191,7 @@ class StationTimetablePreviewDialog(QDialog):
 
         # 7. 駅時刻表プレビューを表示するためのQTextBrowser
         self.text_browser = QTextBrowser()
-        self.text_browser.setFixedHeight(500)
+        self.text_browser.setFixedHeight(460)
         self.text_browser.setOpenLinks(False)
         self.text_browser.anchorClicked.connect(self._on_anchor_clicked)
         main_layout.addWidget(self.text_browser)
